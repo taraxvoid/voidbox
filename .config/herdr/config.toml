@@ -125,3 +125,8 @@ enabled = false
 
 [ui]
 status_indicators = "dots"
+
+# claude rows in the agents panel: the session title Claude sets on the terminal
+# (its topic summary) replaces the redundant "claude" row
+[ui.sidebar.agents.rows_by_agent]
+claude = [["state_icon", "workspace", "tab"], ["terminal_title_stripped"]]
