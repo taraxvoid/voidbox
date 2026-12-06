@@ -2,6 +2,9 @@ name: CI
 
 on:
   pull_request:
+  # Merge queue: required checks must also run on the queue's temporary
+  # gh-readonly-queue/* branch, or queued PRs wait forever.
+  merge_group:
   push:
     branches: [main]
 
