@@ -146,10 +146,11 @@ typeset -g _gh_pr_jq_defs='
     | if $s < 3600 then "\($s / 60 | floor)m" elif $s < 86400 then "\($s / 3600 | floor)h" else "\($s / 86400 | floor)d" end;
   def who: if .author.login == $me then c("35"; "you") else .author.login end;
   def asked: if any(.reviewRequests[]?; .login == $me) then c("35"; "review requested") else "" end;
-  def row: "\(.number)\t\(c("1;32"; "#\(.number)")) \(.title[0:60])  \(join_([who, checks, review, merge, asked]))";
+  def threads: if (.openThreads // 0) > 0 then c("33"; "\(.openThreads) open thread\(if .openThreads == 1 then "" else "s" end)") else "" end;
+  def row: "\(.number)\t\(c("1;32"; "#\(.number)")) \(.title[0:60])  \(join_([who, checks, review, threads, merge, asked]))";
   def block:
     "\(c("1;32"; "#\(.number)")) \(.title)  \(c("36"; .headRefName)) \(c("2"; "(base \(.baseRefName))"))\n"
-    + "    \(join_([who, checks, review, merge, asked]))\n"
+    + "    \(join_([who, checks, review, threads, merge, asked]))\n"
     + "    \(join_(["+\(.additions) -\(.deletions) in \(.changedFiles) files", "updated \(age) ago",
         (if .autoMergeRequest then c("36"; "auto-merge on") else "" end),
         (if (failing | length) > 0 then c("31"; "failing: \(failing | join(", "))") else "" end)]))";
@@ -158,6 +159,33 @@ typeset -g _gh_pr_jq_defs='
     elif .state == "CLOSED" then c("31"; "#\(.number) closed")
     else "#\(.number) \(join_([checks, review, merge]))" end;
 '
+
+# _gh_pr_thread_counts: JSON object {"<pr number>": <unresolved review threads>} for the
+# open PRs (first 100), in one GraphQL call. `gh pr list --json` has no thread data.
+_gh_pr_thread_counts() {
+  local repo json
+  repo=$(gh repo view --json nameWithOwner -q .nameWithOwner) || return 1
+  json=$(gh api graphql -F owner=${repo%%/*} -F name=${repo#*/} -f query='
+    query($owner: String!, $name: String!) {
+      repository(owner: $owner, name: $name) {
+        pullRequests(states: OPEN, first: 100) {
+          nodes { number reviewThreads(first: 100) { nodes { isResolved } } }
+        }
+      }
+    }') || return 1
+  print -r -- $json | jq -c '[.data.repository.pullRequests.nodes[]
+    | {key: (.number | tostring), value: ([.reviewThreads.nodes[] | select(.isResolved | not)] | length)}] | from_entries'
+}
+
+# _gh_pr_with_threads: filter for a `gh pr list --json` array on stdin: adds .openThreads
+# to each PR. Fail-soft: if the thread lookup fails the list passes through unchanged.
+_gh_pr_with_threads() {
+  local in counts
+  in=$(cat)
+  counts=$(_gh_pr_thread_counts 2>/dev/null)
+  [[ -n $counts ]] || { print -r -- $in; return }
+  print -r -- $in | jq -c --argjson t "$counts" 'map(.openThreads = $t[(.number | tostring)])' 2>/dev/null || print -r -- $in
+}
 
 # _gh_me: your GitHub login, cached in ~/.cache/zsh/gh-login so gps and friends skip
 # a ~1s `gh api user` round trip. Refetched when gh's hosts.yml is newer (gh auth
@@ -213,7 +241,7 @@ _confirm() {
 
 # gps: open PRs with what you need to decide on a merge (checks and which are
 # failing, review state, merge state incl. behind/blocked/conflicts, size, age,
-# auto-merge). On a terminal it is an fzf picker (preview = PR + checks) that
+# auto-merge, open review thread count). On a terminal it is an fzf picker (preview = PR + checks) that
 # leads to an action menu; `gps -l`, a pipe, or no fzf prints the plain table.
 # `gps <N>` (or `#N`) skips the picker: it prints that PR's block, then the
 # action menu (block only with -l, a pipe, or no fzf).
@@ -234,6 +262,7 @@ gps() {
   fi
   if (( list )) || [[ ! -t 1 ]] || (( ! $+commands[fzf] )); then
     gh pr list --limit 100 "$@" --json $_gh_pr_fields \
+    | _gh_pr_with_threads \
     | jq -r --arg me "$me" "$_gh_pr_jq_defs"'
       if length == 0 then "No open PRs" else sort_by([(.author.login != $me), .number])[] | block end' \
     | _page
@@ -255,6 +284,7 @@ _gh_pr_pick() {
   (( $#multi )) && header=${header:+$header, }'tab: multi-select'
   me=$(_gh_me) || return
   rows=$(gh pr list --limit 100 "$@" --json $_gh_pr_fields \
+    | _gh_pr_with_threads \
     | jq -r --arg me "$me" "$_gh_pr_jq_defs"'sort_by([(.author.login != $me), .number])[] | row') || return
   [[ -n "$rows" ]] || { print -u2 "No open PRs"; return 1 }
   pick=$(print -r -- "$rows" | fzf $multi --ansi --delimiter=$'\t' --with-nth=2 --prompt=$prompt \
