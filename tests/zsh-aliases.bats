@@ -85,6 +85,21 @@ z() {
   [ "$output" = 8 ]
 }
 
+@test "gpl shows each PR's open review thread count, and skips it if the lookup fails" {
+  run zsh -fc '
+    gh() { case "$1 $2" in
+      "api user") print me ;;
+      "repo view") print o/r ;;
+      "api graphql") [[ -n $FAIL ]] && return 1; print -r -- "{\"data\":{\"repository\":{\"pullRequests\":{\"nodes\":[{\"number\":3,\"reviewThreads\":{\"nodes\":[{\"isResolved\":false},{\"isResolved\":true},{\"isResolved\":false}]}},{\"number\":8,\"reviewThreads\":{\"nodes\":[{\"isResolved\":true}]}}]}}}}" ;;
+      "pr list") print -r -- "[{\"number\":3,\"title\":\"t\",\"author\":{\"login\":\"x\"},\"headRefName\":\"b\",\"baseRefName\":\"main\",\"updatedAt\":\"2026-01-01T00:00:00Z\"},{\"number\":8,\"title\":\"u\",\"author\":{\"login\":\"me\"},\"headRefName\":\"c\",\"baseRefName\":\"main\",\"updatedAt\":\"2026-01-01T00:00:00Z\"}]" ;;
+    esac }
+    source "$0"; gpl; echo ---; FAIL=1 gpl' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '2 open threads' <<<"$output")" -eq 1 ]
+  [ "$(grep -c 'open thread' <<<"$output")" -eq 1 ]
+  [[ "$output" == *"#8"* ]]
+}
+
 @test "_gw_rows feeds gwl and gwo: path and branch, then gwl's colored row" {
   r=$BATS_TEST_TMPDIR/repo
   git init -q -b main "$r"
