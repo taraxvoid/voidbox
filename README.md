@@ -303,6 +303,21 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   Go tools verify TLS through Security.framework, which fails without it
   (`OSStatus -26276`). The cost: trustd fetches OCSP/CRL/AIA URLs for the
   certificates it checks, outside the proxy, a narrow exfiltration path.
+- agent-browser: Claude drives a browser daemon that Tara starts outside the
+  sandbox (Chrome can't launch inside it), through the one allowed socket
+  `/tmp/claude/ab/dev.sock`. The fragment's `env` points every `agent-browser`
+  call at it (`AGENT_BROWSER_SOCKET_DIR=/tmp/claude/ab`, `AGENT_BROWSER_SESSION=dev`)
+  and allows `Bash(agent-browser *)`, so auto mode doesn't block it as a session
+  Claude didn't start. Start the daemon from your own shell with
+  `AGENT_BROWSER_SOCKET_DIR=/tmp/claude/ab AGENT_BROWSER_IDLE_TIMEOUT_MS=0 agent-browser --session dev open about:blank`
+  and leave it running (without the idle timeout set to 0 it exits after an
+  hour of inactivity). The client passes the Claude session's sandbox proxy
+  along, so the browser's network traffic goes through the same domain
+  allowlist, and the daemon relaunches the browser (dropping open tabs) when a
+  new Claude session's proxy differs from the last one. Only the network is
+  limited: the daemon itself is unsandboxed, so `file://` pages, downloads and
+  the browser profile's cookies and storage are within Claude's reach without a
+  prompt. Keep the `dev` profile free of logins you don't want Claude to use.
 - `CF_TOKEN_ADMIN` and `CLOUDFLARE_API_TOKEN` are withheld from sandboxed commands,
   for when Claude starts from a shell where fnox has loaded them.
 

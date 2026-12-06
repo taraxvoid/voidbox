@@ -11,7 +11,8 @@
 # hook's fields, such as a new timeout), permissions.allow, permissions.deny and permissions.ask rules
 # missing from settings are appended, the fragment's obsolete.excludedCommands and
 # obsolete.allowWrite entries (once added, now unsafe) are removed, the fragment's
-# gitConfig entries become GIT_CONFIG_* env vars (see below), and every other
+# env entries are set (the fragment value wins), its gitConfig entries become
+# GIT_CONFIG_* env vars (see below), and every other
 # key is left alone.
 # Backs settings.json up to settings.json.bak.<timestamp> before changing it and
 # does nothing when it is already up to date, so re-running is safe.
@@ -62,6 +63,7 @@ new=$(jq --slurpfile f "$frag" --arg dot "$dot" '
       .sandbox.excludedCommands -= $frag.obsolete.excludedCommands else . end)
   | (if $frag.obsolete.allowWrite and .sandbox.filesystem.allowWrite then
       .sandbox.filesystem.allowWrite -= $frag.obsolete.allowWrite else . end)
+  | (if $frag.env then .env = ((.env // {}) + $frag.env) else . end)
   # gitConfig {key: value}: git config for every git Claude runs, as GIT_CONFIG_*
   # env entries. A key already there gets the fragment value; a new one is
   # appended after the existing entries.

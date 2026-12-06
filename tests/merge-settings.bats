@@ -114,7 +114,7 @@ setup() {
   echo '{"env":{"GIT_CONFIG_COUNT":"1","GIT_CONFIG_KEY_0":"commit.gpgsign","GIT_CONFIG_VALUE_0":"false","FOO":"bar"}}' >"$s"
   merge-settings.sh "$frag" "$s"
   merge-settings.sh "$frag" "$s"
-  [ "$(jq -c '.env' "$s")" = '{"GIT_CONFIG_COUNT":"3","GIT_CONFIG_KEY_0":"commit.gpgsign","GIT_CONFIG_VALUE_0":"false","FOO":"bar","GIT_CONFIG_KEY_1":"core.hooksPath","GIT_CONFIG_VALUE_1":"~/.dotfiles/.claude/git-hooks","GIT_CONFIG_KEY_2":"url.https://github.com/.insteadOf","GIT_CONFIG_VALUE_2":"git@github.com:"}' ]
+  [ "$(jq -c '.env | with_entries(select(.key | startswith("AGENT_BROWSER_") | not))' "$s")" = '{"GIT_CONFIG_COUNT":"3","GIT_CONFIG_KEY_0":"commit.gpgsign","GIT_CONFIG_VALUE_0":"false","FOO":"bar","GIT_CONFIG_KEY_1":"core.hooksPath","GIT_CONFIG_VALUE_1":"~/.dotfiles/.claude/git-hooks","GIT_CONFIG_KEY_2":"url.https://github.com/.insteadOf","GIT_CONFIG_VALUE_2":"git@github.com:"}' ]
   # a fresh file, and a key already there takes the fragment value
   echo '{"env":{"GIT_CONFIG_COUNT":"1","GIT_CONFIG_KEY_0":"core.hooksPath","GIT_CONFIG_VALUE_0":"/old"}}' >"$s"
   merge-settings.sh "$frag" "$s"
@@ -213,6 +213,15 @@ setup() {
   merge-settings.sh "$frag" "$s"
   [ "$(jq .sandbox.network.allowLocalBinding "$s")" = true ]
   [ "$(jq .sandbox.network.httpProxyPort "$s")" = 8080 ]
+}
+
+@test "fragment env entries are set and other env is kept" {
+  echo '{"env":{"FOO":"1","AGENT_BROWSER_SESSION":"old"}}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq -r .env.FOO "$s")" = 1 ]
+  [ "$(jq -r .env.AGENT_BROWSER_SESSION "$s")" = dev ]
+  [ "$(jq -r .env.AGENT_BROWSER_SOCKET_DIR "$s")" = /tmp/claude/ab ]
+  [ "$(jq '.permissions.allow | index("Bash(agent-browser *)") != null' "$s")" = true ]
 }
 
 @test "allowUnixSockets is unioned once and existing sockets are kept" {

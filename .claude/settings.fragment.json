@@ -8,6 +8,10 @@
       "~/.agent-browser"
     ]
   },
+  "env": {
+    "AGENT_BROWSER_SOCKET_DIR": "/tmp/claude/ab",
+    "AGENT_BROWSER_SESSION": "dev"
+  },
   "sandbox": {
     "enabled": true,
     "allowUnsandboxedCommands": false,
@@ -132,7 +136,8 @@
       "Bash(gh aw compile --strict*)",
       "Bash(gh reply-thread *)",
       "Bash(gh resolve-thread *)",
-      "Bash(gh pending-deploys*)"
+      "Bash(gh pending-deploys*)",
+      "Bash(agent-browser *)"
     ],
     "deny": [
       "Bash(git worktree remove*)",

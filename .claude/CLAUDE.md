@@ -35,6 +35,12 @@ Tara should never have to remember in-flight work. Every thread lives on GitHub:
 - Specs and plans never go in the repo (this overrides superpowers' `docs/superpowers/...` default): load the `plan-docs` skill for where they go and how they're published.
 - A Stop hook `gws:` block means the worktree has unpushed, untracked commits: push them with a PR or linked issue, or tell Tara why they stay local. `gws` lists in-flight and orphaned work; run it when asked.
 
+# Browser
+
+- To see a web UI working (screenshots, clicking a flow, console or network errors, a running local or deployed app), use `agent-browser` instead of guessing from the code. Run `agent-browser skills get core` for the current usage guide before the first command of a session, and `agent-browser skills list` for task guides (`dogfood`, `electron`, `slack`, ...).
+- It drives a daemon Tara starts outside the sandbox; the env already points calls at it. If a call can't connect, don't launch Chrome or a daemon yourself: tell Tara to run `AGENT_BROWSER_SOCKET_DIR=/tmp/claude/ab AGENT_BROWSER_IDLE_TIMEOUT_MS=0 agent-browser --session dev open about:blank` in her own shell.
+- Its network goes through the sandbox domain allowlist: name a blocked host instead of working around it. The `dev` profile is shared and unsandboxed, so don't read cookies, storage or `file://` pages beyond the task.
+
 # PRs
 
 - After opening a PR, load the `pr-followup` skill and follow it: CI and review re-checks, replying to and resolving review threads.
