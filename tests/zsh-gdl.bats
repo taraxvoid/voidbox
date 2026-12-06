@@ -1,4 +1,4 @@
-# gdl/gds/gdv from .zsh_aliases, with gh stubbed to filter canned GraphQL JSON
+# gdl/gde/gdv from .zsh_aliases, with gh stubbed to filter canned GraphQL JSON
 setup() {
   command -v zsh >/dev/null || skip "zsh not installed"
   export JSON='{"data":{"repository":{"deployments":{"nodes":[
@@ -20,8 +20,8 @@ d() {
   [[ "$output" == *"7"*"prod"*"success"* ]]
 }
 
-@test "gds shows only the latest deployment per environment" {
-  run d gds
+@test "gde shows only the latest deployment per environment" {
+  run d gde
   [ "$status" -eq 0 ]
   [[ "$output" == *"in_progress"* ]]
   [[ "$output" != *"def5678"* ]]

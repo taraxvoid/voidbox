@@ -165,10 +165,15 @@ Thread node IDs (and the REST comment IDs to reply to) come from a
 `gh api graphql` query over `reviewThreads`, which the hook allows because it is read-only.
 
 Deployment reviews (environments with required reviewers) work the same way. `gh
-pending-deploys` (zsh `gdp`) lists waiting runs with their environments and is in
-`permissions.allow`. `gh review-deploy <approved|rejected> <run-id> [comment]` (zsh `gda`
-approves, `gdx` rejects; bare, both open an fzf picker) looks up the environments you can review and POSTs the decision.
-It is deliberately not in `permissions.allow`, so Claude has to ask before it runs.
+pending-deploys` lists waiting runs with their environments and is in
+`permissions.allow`. `gh review-deploy <approved|rejected> <run-id> [comment]` looks up
+the environments you can review, POSTs the decision and prints each environment with the
+deployment it created. It is deliberately not in `permissions.allow`, so Claude has to ask before it runs.
+In zsh, `gds` is a picker over the waiting reviews (workflow, branch, commit, who
+triggered it, whether you can approve) leading to an action menu, `gdp` prints the same
+table, and `gda`/`gdx` approve or reject: with a run id at once, bare through a
+multi-select picker and a y/N confirm. A finished approval or rejection (from `gda`,
+`gdx` or the `gds` menu) reports the run, ref, environments, deployment ids and run url.
 GitHub notifies you of waiting reviews itself (Settings > Notifications > Actions).
 
 The hook also single-quotes bare `{owner}`/`{repo}`/`{branch}` words in `gh api`

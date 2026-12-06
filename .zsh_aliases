@@ -972,9 +972,10 @@ grlg() { _gh_paged run view --log "$@" }
 # One GraphQL call, since latestStatus saves a statuses request per deployment.
 # State is the latest status (success, failure, in_progress, queued, pending,
 # waiting, inactive, error), or "none" before any status exists.
-typeset -g _gd_jq='def age: ([now - fromdateiso8601, 0] | max) as $s
+typeset -g _gd_age_jq='def age: ([now - fromdateiso8601, 0] | max) as $s
     | if $s < 3600 then "\($s / 60 | floor)m" elif $s < 86400 then "\($s / 3600 | floor)h"
-      else "\($s / 86400 | floor)d" end;
+      else "\($s / 86400 | floor)d" end;'
+typeset -g _gd_jq=$_gd_age_jq'
   .data.repository.deployments.nodes[] | [(.databaseId | tostring), .environment,
   (.ref.name // "-"), (.commit.abbreviatedOid // "-"),
   ((.latestStatus.state // "none") | ascii_downcase), (.creator.login // "-"),
@@ -998,22 +999,25 @@ _gd_rows() {
 # columns. color: state green/red/yellow/dim, env cyan, header bold. key: prefix
 # each line with "id<TAB>env<TAB>" for fzf (the header gets two empty fields).
 # Padding is done on the plain text, so escape codes don't skew the columns.
+# spec (optional, default the _gd_rows layout): comma-separated color code per
+# column, "S" for a state colored by value.
 _gd_table() {
-  awk -F'\t' -v color=$1 -v key=$2 '
+  awk -F'\t' -v color=$1 -v key=$2 -v spec=${3:-',36,,2,S,2,2'} '
     function paint(code, s) { return (color && code != "") ? "\033[" code "m" s "\033[0m" : s }
     function scode(s) {
-      if (s == "success") return "32"
-      if (s == "failure" || s == "error") return "31"
+      if (s ~ /^(success|can-approve|approved)$/) return "32"
+      if (s ~ /^(failure|error|rejected)$/) return "31"
       if (s ~ /^(in_progress|queued|pending|waiting)$/) return "33"
       return "2"
     }
+    BEGIN { split(spec, sp, ",") }
     { n = NR; nf[n] = NF; for (i = 1; i <= NF; i++) { cell[n, i] = $i; if (length($i) > w[i]) w[i] = length($i) } }
     END {
       for (r = 1; r <= n; r++) {
         line = key ? (r == 1 ? "\t\t" : cell[r, 1] "\t" cell[r, 2] "\t") : ""
         for (i = 1; i <= nf[r]; i++) {
           s = cell[r, i]
-          code = r == 1 ? "1" : i == 2 ? "36" : i == 5 ? scode(s) : (i == 4 || i >= 6) ? "2" : ""
+          code = r == 1 ? "1" : sp[i] == "S" ? scode(s) : sp[i]
           line = line paint(code, s) (i < nf[r] ? sprintf("%" (w[i] - length(s) + 2) "s", "") : "")
         }
         print line
@@ -1091,9 +1095,9 @@ gdl() {
   pick=$(_gd_pick "deploy${1:+ $1}> " 'enter: summary and history' "$out") && [[ -n $pick ]] || return 1
   _gd_show 1 '{owner}/{repo}' ${pick%%$'\t'*} | _page
 }
-#: gds [-l] [env] -- latest deployment in each environment; on a terminal an fzf picker (enter: that environment's deployments), -l prints the table
-unalias gds 2>/dev/null
-gds() {
+#: gde [-l] [env] -- latest deployment in each environment; on a terminal an fzf picker (enter: that environment's deployments), -l prints the table
+unalias gde 2>/dev/null
+gde() {
   local list=0 out pick
   [[ ${1:-} == (-l|--list) ]] && { list=1; shift }
   out=$(_gd_rows "${1:-}" 100) || return
@@ -1118,29 +1122,162 @@ gdv() {
   [[ -t 1 ]] && color=1
   _gd_show $color '{owner}/{repo}' $id | _page
 }
-# gdp: waiting deployment reviews (gh pending-deploys), or a plain sentence when none.
-#: gdp -- runs waiting on a deployment review (run id, environment, can-approve)
-unalias gdp 2>/dev/null
-gdp() {
-  local out
-  out=$(gh pending-deploys) || return
-  if [[ -n $out ]]; then print -r -- "$out"; else print "No deployments are waiting for review."; fi
+# Deployment reviews (environments with required reviewers): gds picks one and
+# offers actions, gdp lists them, gda/gdx approve or reject (several at once).
+# _gdr_rows [run...]: one TSV row per environment waiting on a review, for the
+# waiting runs (or the given runs): run, env, access (can-approve|no-access),
+# workflow, branch, short sha, triggered by, age, title, run url.
+typeset -g _gdr_runs_jq=$_gd_age_jq'
+  (.workflow_runs // [.])[] | [(.id | tostring), (.name // "-"), (.head_branch // "-"),
+    ((.head_sha // "-")[0:7]), ((.triggering_actor // .actor).login // "-"), (.created_at | age),
+    ((.display_title // "") | gsub("[\t\n]"; " ")), (.html_url // "")] | @tsv'
+typeset -g _gdr_head=$'RUN\tENV\tACCESS\tWORKFLOW\tBRANCH\tSHA\tBY\tAGE\tTITLE'
+typeset -g _gdr_spec=',36,S,,,2,2,2,'
+_gdr_rows() {
+  local runs line id envs e
+  if (( $# )); then
+    for id; do
+      line=$(gh api "repos/{owner}/{repo}/actions/runs/$id" --jq "$_gdr_runs_jq") || return
+      runs+=$line$'\n'
+    done
+  else
+    runs=$(gh api --paginate 'repos/{owner}/{repo}/actions/runs?status=waiting&per_page=100' --jq "$_gdr_runs_jq") || return
+  fi
+  for line in ${(f)runs}; do
+    id=${line%%$'\t'*}
+    envs=$(gh api "repos/{owner}/{repo}/actions/runs/$id/pending_deployments" \
+      --jq '.[] | [.environment.name, (if .current_user_can_approve then "can-approve" else "no-access" end)] | @tsv') || return
+    for e in ${(f)envs}; do print -r -- "$id"$'\t'"$e"$'\t'"${line#*$'\t'}"; done
+  done
 }
-#: gda [run] [comment] -- approve pending deployments (bare: fzf picker)
-#: gdx [run] [comment] -- reject pending deployments (bare: fzf picker)
-unalias gda gdx gdd 2>/dev/null
-_gd() { # _gd <approved|rejected> [run] [comment]
-  local state=$1 run; shift
-  if (( $# )); then gh review-deploy "$state" "$@"; return; fi
-  local -a picks
-  picks=("${(@f)$(gh pending-deploys | awk -F'\t' '$3=="can-approve"' \
-    | fzf --multi --delimiter='\t' --prompt="$state> " --header='tab to multi-select')}")
-  [[ -n "${picks[1]}" ]] || return 1
-  local rc=0
-  for run in ${(u)${(@)picks%%$'\t'*}}; do
-    echo "run $run:"; gh review-deploy "$state" "$run" || rc=1
+# _gdr_table <color 0|1> <key 0|1> <rows>: _gdr_rows as an aligned table (no url)
+_gdr_table() {
+  print -r -- "$_gdr_head"$'\n'"$3" | cut -f1-9 | _gd_table $1 $2 $_gdr_spec
+}
+# _gdr_pick <prompt> <header> <rows> [fzf args]: fzf over the rows, colored, with
+# `gh run view` as preview; prints the picked rows as given
+_gdr_pick() {
+  local prompt=$1 header=$2 rows=$3 picks
+  shift 3
+  picks=$(_gdr_table 1 1 "$rows" | fzf --ansi --delimiter=$'\t' --with-nth=3.. --header-lines=1 \
+    --header=$header --prompt=$prompt --preview='GH_FORCE_TTY=$FZF_PREVIEW_COLUMNS gh run view {1}' \
+    --preview-window=down,60% "$@" | cut -f1,2) && [[ -n $picks ]] || return 1
+  print -r -- "$rows" | P=$picks awk -F'\t' '
+    BEGIN { n = split(ENVIRON["P"], a, "\n"); for (i = 1; i <= n; i++) k[a[i]] } ($1 FS $2) in k'
+}
+# _gd_paint <color 0|1> <code> <text>
+_gd_paint() {
+  if (( $1 )); then print -rn -- $'\e['$2'm'$3$'\e[0m'; else print -rn -- $3; fi
+}
+# _gd_review <approved|rejected> <ask 0|1> <comment> <rows> <run...>: review every
+# environment you can review on each run (gh review-deploy), then print what
+# happened: run, workflow, ref and commit, then each environment with the
+# deployment it created and the run url. ask: show the table and confirm first.
+# rows (_gdr_rows) only supply the details; a run missing from them still goes.
+_gd_review() {
+  local state=$1 ask=$2 comment=$3 rows=$4 run out info sel verb e color=0 ecolor=0 code=32 rc=0
+  local -a f envs
+  shift 4
+  [[ -t 1 ]] && color=1
+  [[ -t 2 ]] && ecolor=1
+  verb=Approve
+  [[ $state == rejected ]] && { verb=Reject; code=31 }
+  if (( ask )); then
+    sel=$(print -r -- "$rows" | R=" $* " awk -F'\t' 'index(ENVIRON["R"], " " $1 " ") && $3 == "can-approve"')
+    envs=(${(u)${(f)"$(print -r -- "$sel" | cut -f2)"}})
+    { print; _gdr_table $ecolor 0 "$sel" | sed 's/^/  /'; print } >&2
+    _confirm "$verb deployment to ${(j:, :)envs} ($# run$( (( $# > 1 )) && print s))?" || return 1
+  fi
+  for run; do
+    info=$(print -r -- "$rows" | awk -F'\t' -v r=$run '$1 == r { print; exit }')
+    f=("${(@ps:\t:)info}")
+    if ! out=$(gh review-deploy $state $run "$comment"); then
+      print -ru2 -- "$(_gd_paint $ecolor 31 "${verb:l} failed"): run $run"
+      rc=1
+      continue
+    fi
+    if [[ -n $info ]]; then
+      print -r -- "$(_gd_paint $color "1;$code" $state)  run $run  ${f[4]}  $(_gd_paint $color 36 ${f[5]}) @ $(_gd_paint $color 33 ${f[6]})  $(_gd_paint $color 2 "by ${f[7]}")"
+      [[ -n ${f[9]} ]] && print -r -- "  ${f[9]}"
+    else
+      print -r -- "$(_gd_paint $color "1;$code" $state)  run $run"
+    fi
+    # each line of out is "env<TAB>deployment id"; fall back to the env names in rows
+    [[ -n $out ]] || out=$(print -r -- "$rows" | awk -F'\t' -v r=$run '$1 == r && $3 == "can-approve" { print $2 }')
+    for e in ${(f)out}; do
+      if [[ $e == *$'\t'<-> ]]; then
+        print -r -- "  $(_gd_paint $color 36 ${e%%$'\t'*})  deployment ${e##*$'\t'}  $(_gd_paint $color 2 "(gdv ${e##*$'\t'})")"
+      else
+        print -r -- "  $(_gd_paint $color 36 ${e%%$'\t'*})"
+      fi
+    done
+    [[ -n ${f[10]:-} ]] && print -r -- "  $(_gd_paint $color 2 ${f[10]})"
+    [[ $state == approved ]] && print -r -- "  $(_gd_paint $color 2 "watch: gh run watch $run")"
   done
   return $rc
+}
+# _gdr_act <row> <rows>: action menu for one waiting review (called by gds).
+# Approve and reject show what they cover and ask first; cancel asks too.
+_gdr_act() {
+  local action
+  local -a f acts
+  f=("${(@ps:\t:)1}")
+  [[ ${f[3]} == can-approve ]] && acts=(approve reject)
+  acts+=(view "watch (stream the run)" browser "deployments to ${f[2]} (gdl)" "cancel run")
+  action=$(printf '%s\n' $acts | fzf --prompt="run ${f[1]} ${f[2]}> " --height=~40%) || return 1
+  case $action in
+    approve) _gd_review approved 1 '' "$2" ${f[1]} ;;
+    reject) _gd_review rejected 1 '' "$2" ${f[1]} ;;
+    view) _gh_paged run view ${f[1]} ;;
+    watch*) gh run watch ${f[1]} ;;
+    browser) gh run view ${f[1]} --web ;;
+    deployments*) gdl ${f[2]} ;;
+    "cancel run") _confirm "Cancel run ${f[1]} (${f[4]} on ${f[5]})?" && gh run cancel ${f[1]} ;;
+  esac
+}
+# gds: deployments waiting on a review (who triggered which workflow on what, and
+# whether you can approve), as an fzf picker (preview = the run) that leads to an
+# action menu. -l, a pipe, or no fzf prints the table.
+#: gds [-l] -- deployments waiting on a review; fzf picker, then actions (approve, reject, view, watch, ...); -l prints the table
+#: gdp -- the gds table, no picker
+unalias gds gdp 2>/dev/null
+gds() {
+  local list=0 rows pick color=0
+  [[ ${1:-} == (-l|--list) ]] && { list=1; shift }
+  rows=$(_gdr_rows) || return
+  [[ -n $rows ]] || { print "No deployments are waiting for review."; return 0 }
+  if (( list )) || [[ ! -t 1 ]] || (( ! $+commands[fzf] )); then
+    [[ -t 1 ]] && color=1
+    _gdr_table $color 0 "$rows" | _page
+    return
+  fi
+  pick=$(_gdr_pick 'review> ' 'enter: actions' "$rows") || return 1
+  _gdr_act "$pick" "$rows"
+}
+gdp() { gds -l }
+# gda/gdx with a run review it at once ([comment] defaults to "approved via gh");
+# bare on a terminal they pick from the reviews you can make (tab: several,
+# ctrl-a: all), show what that covers and ask y/N first.
+#: gda [run] [comment] -- approve pending deployments; bare, fzf multi-picker then y/N
+#: gdx [run] [comment] -- reject pending deployments; bare, fzf multi-picker then y/N
+unalias gda gdx gdd 2>/dev/null
+_gd() { # _gd <approved|rejected> [run] [comment]
+  local state=$1 rows picks name=gda verb=approve
+  shift
+  [[ $state == rejected ]] && { name=gdx verb=reject }
+  if (( $# )); then
+    rows=$(_gdr_rows $1 2>/dev/null)
+    _gd_review $state 0 "${2:-}" "$rows" $1
+    return
+  fi
+  if [[ ! -t 1 ]] || (( ! $+commands[fzf] )); then
+    print -u2 "usage: $name <run> [comment]"; return 2
+  fi
+  rows=$(_gdr_rows) || return
+  rows=$(print -r -- "$rows" | awk -F'\t' '$3 == "can-approve"')
+  [[ -n $rows ]] || { print "No deployments are waiting for your review."; return 0 }
+  picks=$(_gdr_pick "$verb> " 'tab: select several, ctrl-a: all' "$rows" --multi --bind=ctrl-a:toggle-all) || return 1
+  _gd_review $state 1 '' "$rows" ${(u)${(f)"$(print -r -- "$picks" | cut -f1)"}}
 }
 gda() { _gd approved "$@"; }
 gdx() { _gd rejected "$@"; }
