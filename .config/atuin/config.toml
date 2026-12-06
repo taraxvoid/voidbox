@@ -12,3 +12,26 @@ style = "compact"
 inline_height = 20
 # commands starting with a space are not saved (same as HIST_IGNORE_SPACE)
 history_filter = ["^ "]
+
+# selected row: reverse the whole line instead of recoloring the command dark red
+alternate_highlight = true
+
+# alt-1..9 (option-1..9) keep atuin's default: put the row in the prompt to edit.
+# cmd-1..9 run the Nth row below the selection at once. ghostty sends cmd+N as
+# alt+shift+N (ESC then the shifted number key, see .config/ghostty/config)
+# because terminals do not pass cmd to apps.
+[keymap.emacs]
+"alt-!" = "accept-1"
+"alt-@" = "accept-2"
+"alt-#" = "accept-3"
+"alt-$" = "accept-4"
+"alt-%" = "accept-5"
+"alt-^" = "accept-6"
+"alt-&" = "accept-7"
+"alt-*" = "accept-8"
+"alt-(" = "accept-9"
+# herdr owns ctrl-o, so the inspector moves to alt-o
+"alt-o" = "toggle-tab"
+
+[keymap.inspector]
+"alt-o" = "toggle-tab"

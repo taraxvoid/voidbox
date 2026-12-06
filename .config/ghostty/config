@@ -8,3 +8,15 @@ theme = synthwave
 keybind = cmd+left=text:\x1bOH
 # cmd+right: send End instead of ctrl+e (herdr "open worktree" popup)
 keybind = cmd+right=text:\x1bOF
+
+# cmd+1..9 send alt+shift+1..9 (ESC + shifted number key); atuin's keymap maps these
+# to accept-1..9 (run the Nth row below the selection). Shadows ghostty's tab jumps.
+keybind = cmd+one=text:\x1b!
+keybind = cmd+two=text:\x1b@
+keybind = cmd+three=text:\x1b#
+keybind = cmd+four=text:\x1b$
+keybind = cmd+five=text:\x1b%
+keybind = cmd+six=text:\x1b^
+keybind = cmd+seven=text:\x1b&
+keybind = cmd+eight=text:\x1b*
+keybind = cmd+nine=text:\x1b(
