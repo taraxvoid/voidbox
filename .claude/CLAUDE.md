@@ -33,7 +33,7 @@ Tara should never have to remember in-flight work. Every thread lives on GitHub:
 - Research threads end by closing the issue with a findings comment.
 - A fix that grows into a thread: unpushed, create the issue and `git branch -m worktree-<N>-<slug>`; already pushed, open the PR with `Refs #N`.
 - Specs and plans never go in the repo (this overrides superpowers' `docs/superpowers/...` default): load the `plan-docs` skill for where they go and how they're published.
-- A Stop hook `gws:` block means the worktree has unpushed, untracked commits: push them with a PR or linked issue, or tell Tara why they stay local. `gws` lists in-flight and orphaned work; run it when asked.
+- Work isn't done at a commit: done is pushed, with an open PR (or, for research and spikes, a pushed branch linked to an issue). A Stop hook `gws:` block means the worktree has unpushed commits: push them (an open PR picks them up) and open a PR if there is none. Leave them local only when Tara asked for that. `gws` lists in-flight and orphaned work; run it when asked.
 
 # Browser
 

@@ -32,13 +32,39 @@ hook() { jq -cn --arg cwd "$1" --argjson active "${2:-false}" '{cwd: $cwd, stop_
   [ -z "$output" ]
 }
 
-@test "passes for a tracked worktree with unpushed commits" {
+@test "blocks once for an open PR's branch with unpushed commits" {
   main=$(make_repo personal/app)
   wt=$(add_worktree "$main" worktree-feat --push)
   set_prs "$main" '[{"headRefName":"worktree-feat","state":"OPEN","headRefOid":"x","number":4}]'
   git -C "$wt" commit -q --allow-empty -m more
+  git -C "$wt" commit -q --allow-empty -m again
+  run hook "$wt"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .decision <<<"$output")" = block ]
+  reason=$(jq -r .reason <<<"$output")
+  [[ "$reason" == "gws: worktree-feat: tracked"*", but 2 commit(s) at HEAD are on no remote. Push them"* ]]
+  [[ "$reason" == *"only if Tara asked"* ]]
   run hook "$wt"
   [ -z "$output" ]
+}
+
+@test "blocks for a pushed issue branch with unpushed commits" {
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" worktree-7-feat --push)
+  set_issue "$main" 7 OPEN
+  git -C "$wt" commit -q --allow-empty -m more
+  run hook "$wt"
+  [ "$(jq -r .decision <<<"$output")" = block ]
+  [[ "$(jq -r .reason <<<"$output")" == "gws: worktree-7-feat: tracked"*"if the branch has no PR yet, open one."* ]]
+}
+
+@test "the orphan message no longer offers staying local as a peer option" {
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" worktree-feat)
+  run hook "$wt"
+  reason=$(jq -r .reason <<<"$output")
+  [[ "$reason" != *"tell Tara why"* ]]
+  [[ "$reason" == *"Leave it unpushed only if Tara asked for that"* ]]
 }
 
 @test "passes when nothing is at risk (no commits off the remotes)" {
