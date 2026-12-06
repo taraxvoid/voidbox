@@ -512,6 +512,60 @@ zm() {
   [[ "$output" == *"Close #9?"* ]]
 }
 
+@test "bare gix multi-selects issues, confirms them together, and closes each" {
+  BRANCH=main run zb 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls" }
+    fzf() { print -r -- "fzf $*" >&2; print "3\tx"; print "5\ty" }
+    gix -y --reason completed; cat "$HOME/gh-calls"'
+  [[ "$output" == *"fzf --multi "* ]]
+  [[ "$output" == *"gh issue close 3 --reason completed"*"gh issue close 5 --reason completed"* ]]
+  BRANCH=main run zb 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls" }
+    fzf() { print "3\tx"; print "5\ty" }
+    gix </dev/null'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Close #3, #5?"* ]]
+}
+
+# zi <code>: gis with gh issue list/view answering canned issues, you are "me",
+# and a local worktree-5-x branch.
+zi() {
+  : >"$HOME/gh-calls"
+  zsh -fc '
+    source "$0"
+    _gh_me() { print me }
+    _page() { cat }
+    git() { [[ $1 == for-each-ref ]] && print -l main worktree-5-x worktree-x }
+    gh() {
+      print -r -- "gh $*" >>"$HOME/gh-calls"
+      local now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+      local a="{\"number\":3,\"title\":\"old\",\"author\":{\"login\":\"me\"},\"assignees\":[],\"labels\":[],\"comments\":[],\"updatedAt\":\"$now\"}"
+      local b="{\"number\":5,\"title\":\"mine\",\"author\":{\"login\":\"x\"},\"assignees\":[{\"login\":\"me\"}],\"labels\":[{\"name\":\"bug\"}],\"comments\":[{}],\"updatedAt\":\"$now\"}"
+      local d="{\"number\":9,\"title\":\"theirs\",\"author\":{\"login\":\"x\"},\"assignees\":[{\"login\":\"y\"}],\"labels\":[],\"comments\":[],\"updatedAt\":\"$now\"}"
+      case "$1 $2" in
+        "issue list") print -r -- "[$a,$d,$b]" ;;
+        "issue view") print -r -- "$b" ;;
+      esac
+    }
+    '"$1" "$BATS_TEST_DIRNAME/../.zsh_aliases"
+}
+
+@test "gis -l lists issues assigned to you first, then yours, with labels and worktrees" {
+  run zi 'gis -l --label bug | sed "s/\x1b\[[0-9;]*m//g"'
+  [ "$status" -eq 0 ]
+  [[ "$output" == "#5 mine"*"x | assigned to you | bug | worktree"*"1 comments"*"#3 old"*"you | unassigned"*"#9 theirs"*"assigned y"* ]]
+  [[ "$(cat "$HOME/gh-calls")" == *"gh issue list --limit 100 --label bug --json"* ]]
+}
+
+@test "gis N prints that issue's block; on a terminal the picker leads to the action menu" {
+  run zi 'gis "#5" | sed "s/\x1b\[[0-9;]*m//g"'
+  [[ "$output" == "#5 mine"*"assigned to you"* ]]
+  run zi 'commands[fzf]=/usr/bin/true
+    functions[gis]=${functions[gis]//"[[ ! -t 1 ]]"/false}
+    fzf() { if [[ $* == *issue\>* ]]; then grep "^9	"; else print "assign me"; fi }
+    gis'
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$HOME/gh-calls")" == *"gh issue edit 9 --add-assignee @me"* ]]
+}
+
 @test "gix and gic fall back to the picker off a worktree branch" {
   BRANCH=main run zb 'gix -y'
   [[ "$output" == *picker* ]]

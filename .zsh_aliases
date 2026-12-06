@@ -243,19 +243,25 @@ gps() {
   _gh_pr_act $n
 }
 
-# _gh_pr_pick <prompt> <header> [gh pr list args]: the gps fzf picker (yours first,
-# preview = PR + checks); prints the picked PR number. Used by gps, gpo and gpm.
+# _gh_pr_pick [-m] <prompt> <header> [gh pr list args]: the gps fzf picker (yours
+# first, preview = PR + checks); prints the picked PR number. -m: tab multi-selects
+# and it prints one number per line. Used by gps, gpo, gpm and the bare PR commands.
 _gh_pr_pick() {
-  local prompt=$1 header=$2 me rows pick
+  local prompt header me rows pick
+  local -a multi
+  [[ ${1:-} == -m ]] && { multi=(--multi); shift }
+  prompt=$1 header=$2
   shift 2
+  (( $#multi )) && header=${header:+$header, }'tab: multi-select'
   me=$(_gh_me) || return
   rows=$(gh pr list --limit 100 "$@" --json $_gh_pr_fields \
     | jq -r --arg me "$me" "$_gh_pr_jq_defs"'sort_by([(.author.login != $me), .number])[] | row') || return
   [[ -n "$rows" ]] || { print -u2 "No open PRs"; return 1 }
-  pick=$(print -r -- "$rows" | fzf --ansi --delimiter=$'\t' --with-nth=2 --prompt=$prompt \
+  pick=$(print -r -- "$rows" | fzf $multi --ansi --delimiter=$'\t' --with-nth=2 --prompt=$prompt \
     ${header:+--header=$header} --preview='gh pr view {1}; echo; gh pr checks {1}' \
     --preview-window=down,60%) || return 1
-  print -r -- "${pick%%$'\t'*}"
+  [[ -n $pick ]] || return 1
+  print -rl -- ${${(f)pick}%%$'\t'*}
 }
 
 # _gh_pr_threads <pr>: unresolved review threads on a PR (inline review comments,
@@ -386,14 +392,14 @@ alias gma="git merge --abort"
 
 # gpm: squash-merge. Every non-flag arg is a PR (number/URL/branch; A-B is a
 # range of PR numbers), merged in order; bare, the current branch's open PR, else
-# one picked from open PRs (same rows as gps). Each PR gets auto-merge (--auto)
+# the ones picked from open PRs (same rows as gps, tab multi-selects). Each PR gets auto-merge (--auto)
 # when the repo allows it and the PR is still waiting on something (merge state
 # BLOCKED or BEHIND); otherwise, or with --no-auto or --admin, it merges now.
 # Auto-merge does not ask; merging now confirms first unless given -y/--yes
 # (dropped before `gh pr merge`) or an explicit --auto (passed through). Other
 # flags pass through (e.g. `gpm --admin`) and apply to every PR. A PR that fails
 # or is declined does not stop the rest; gpm then exits 1.
-#: gpm [pr...] [-y] [--no-auto] [merge flags] -- squash-merge PRs (A-B is a range; bare, this branch's PR, else pick one); auto-merge when the repo allows it, else confirms unless -y
+#: gpm [pr...] [-y] [--no-auto] [merge flags] -- squash-merge PRs (A-B is a range; bare, this branch's PR, else pick, tab for several); auto-merge when the repo allows it, else confirms unless -y
 unalias gpm 2>/dev/null
 gpm() {
   local target label a repo REPLY skip=0 auto=1 rc=0
@@ -430,9 +436,11 @@ gpm() {
       if [[ ! -t 1 ]] || (( ! $+commands[fzf] )); then
         gh pr merge --squash "${args[@]}"; return
       fi
-      target=$(_gh_pr_pick 'PR merge> ' '') || return
+      prs=(${(f)"$(_gh_pr_pick -m 'PR merge> ' '')"})
+      (( $#prs )) || return 1
+    else
+      prs=($target)
     fi
-    prs=($target)
   fi
   for target in $prs; do
     [[ $target == <-> ]] && label="#$target" || label=$target
@@ -538,14 +546,16 @@ gpdq() {
     return 1
   fi
 }
-# gpx: close a PR and delete its branch. The PR is the first non-flag arg
-# (number/URL/branch), else the current branch's open PR. Always confirms first
-# unless given -y/--yes; other flags pass through to `gh pr close`.
-#: gpx [pr] -- close a PR and delete its branch; bare, this branch's PR (confirms)
+# gpx: close PRs and delete their branches. Every non-flag arg is a PR
+# (number/URL/branch); bare, the current branch's open PR, else (on a terminal
+# with fzf) the ones picked from open PRs (tab multi-selects). Confirms each
+# first unless given -y/--yes; other flags pass through to `gh pr close`. A PR
+# that fails or is declined does not stop the rest; gpx then exits 1.
+#: gpx [pr...] -- close PRs and delete their branches; bare, this branch's PR, else pick, tab for several (confirms)
 unalias gpx 2>/dev/null
 gpx() {
-  local target label a yes=0
-  local -a args
+  local target label a yes=0 rc=0
+  local -a args prs
   local -i i
   for a in "$@"; do
     case $a in -y|--yes) yes=1 ;; *) args+=("$a") ;; esac
@@ -554,15 +564,28 @@ gpx() {
     case ${args[i]} in
       -c|--comment|-R|--repo) (( i++ )) ;;
       -*) ;;
-      *) target=${args[i]}; args[i]=(); break ;;
+      *) prs+=(${args[i]#\#}); args[i]=(); (( i-- )) ;;
     esac
   done
-  [[ -n $target ]] || target=$(_gh_pr_current) || { print -u2 "gpx: this branch has no open PR"; return 1 }
-  if (( ! yes )); then
-    [[ $target == <-> ]] && label="#$target" || label=$target
-    _confirm "Close $label and delete its branch?" || return 1
+  if (( ! $#prs )); then
+    target=$(_gh_pr_current)
+    if [[ -n $target ]]; then
+      prs=($target)
+    elif [[ -t 1 ]] && (( $+commands[fzf] )); then
+      prs=(${(f)"$(_gh_pr_pick -m 'PR close> ' '')"})
+      (( $#prs )) || return 1
+    else
+      print -u2 "gpx: this branch has no open PR"; return 1
+    fi
   fi
-  gh pr close $target --delete-branch "${args[@]}"
+  for target in $prs; do
+    if (( ! yes )); then
+      [[ $target == <-> ]] && label="#$target" || label=$target
+      _confirm "Close $label and delete its branch?" || { rc=1; continue }
+    fi
+    gh pr close $target --delete-branch "${args[@]}" || rc=1
+  done
+  return $rc
 }
 # gpd: with args, paged `gh pr diff`. Bare, the current branch's open PR (its
 # diff against the base branch); with no such PR, or with -p/--pick, pick an
@@ -728,10 +751,14 @@ grs() {
 # naming a PR (or -R/--repo) pass straight to gh. Bare or flag-only, they act on
 # this branch's open PR; with none (a main checkout), on a terminal with fzf,
 # pick an open PR first (same rows as gps) and run on that. Otherwise plain gh.
+# _gh_pr_cmd -m ...: the picker multi-selects with tab and runs on each pick in
+# turn (for one-shot verbs like approve or ready, not interactive ones).
 unalias gpv gpw gpb gpe gpr gprd gpma gpc gpa gpu gpdn 2>/dev/null
 _gh_pr_cmd() {
-  local sub=$1 n a
-  local -a gh_cmd=(gh)
+  local sub n a rc=0
+  local -a gh_cmd=(gh) multi picks
+  [[ $1 == -m ]] && { multi=(-m); shift }
+  sub=$1
   # view verbs page (see _gh_paged)
   [[ $sub == view ]] && gh_cmd=(_gh_paged)
   shift
@@ -742,9 +769,10 @@ _gh_pr_cmd() {
   done
   if [[ ${1:-} != <-> && ${1:-} != \#<-> ]] && [[ ${1:-} == -* || $# -eq 0 ]] \
       && [[ -t 1 ]] && (( $+commands[fzf] )) && ! _gh_pr_current >/dev/null; then
-    n=$(_gh_pr_pick "PR ${sub%% *}> " '') || return
-    $gh_cmd pr ${=sub} $n "$@"
-    return
+    picks=(${(f)"$(_gh_pr_pick $multi "PR ${sub%% *}> " '')"})
+    (( $#picks )) || return 1
+    for n in $picks; do $gh_cmd pr ${=sub} $n "$@" || rc=1; done
+    return $rc
   fi
   $gh_cmd pr ${=sub} "$@"
 }
@@ -752,27 +780,39 @@ _gh_pr_cmd() {
 gpv() { _gh_pr_cmd view "$@" }
 #: gpw [pr] -- watch PR checks until they finish; bare, this branch's PR, else pick one
 gpw() { _gh_pr_cmd "checks --watch" "$@" }
-#: gpb [pr] -- open a PR in the browser; bare, this branch's PR, else pick one
-gpb() { _gh_pr_cmd "view --web" "$@" }
+#: gpb [pr] -- open a PR in the browser; bare, this branch's PR, else pick, tab for several
+gpb() { _gh_pr_cmd -m "view --web" "$@" }
 #: gpe [pr] -- edit a PR (title, body, labels, reviewers...); bare, this branch's PR, else pick one
 gpe() { _gh_pr_cmd edit "$@" }
-#: gprd [pr] -- mark a draft PR ready for review; bare, this branch's PR, else pick one
-gprd() { _gh_pr_cmd ready "$@" }
+#: gprd [pr] -- mark a draft PR ready for review; bare, this branch's PR, else pick, tab for several
+gprd() { _gh_pr_cmd -m ready "$@" }
 #: gpr [pr] -- review a PR (approve, comment or request changes); bare, this branch's PR, else pick one
 gpr() { _gh_pr_cmd review "$@" }
-#: gpma [pr] -- turn on squash auto-merge, delete the branch after; bare, this branch's PR, else pick one
+#: gpma [pr...] -- turn on squash auto-merge, delete the branch after; bare, this branch's PR, else pick, tab for several
 gpma() {
-  local n a
-  local -a rest
-  for a in "$@"; do
-    if [[ -z $n && $a != -* ]]; then n=${a#\#}; else rest+=("$a"); fi
+  local n a rc=0
+  local -a prs rest
+  local -i i
+  for (( i = 1; i <= $#; i++ )); do
+    a=${@[i]}
+    case $a in
+      -R|--repo) rest+=("$a" "${@[i+1]-}"); (( i++ )) ;;
+      -*) rest+=("$a") ;;
+      *) prs+=(${a#\#}) ;;
+    esac
   done
-  [[ -n $n ]] || n=$(_gh_pr_current)
-  if [[ -z $n ]]; then
-    [[ -t 1 ]] && (( $+commands[fzf] )) || { print -u2 "gpma: this branch has no open PR"; return 1 }
-    n=$(_gh_pr_pick 'PR automerge> ' '') || return
+  if (( ! $#prs )); then
+    n=$(_gh_pr_current)
+    if [[ -n $n ]]; then
+      prs=($n)
+    else
+      [[ -t 1 ]] && (( $+commands[fzf] )) || { print -u2 "gpma: this branch has no open PR"; return 1 }
+      prs=(${(f)"$(_gh_pr_pick -m 'PR automerge> ' '')"})
+      (( $#prs )) || return 1
+    fi
   fi
-  _gh_pr_automerge $n "${rest[@]}"
+  for n in $prs; do _gh_pr_automerge $n "${rest[@]}" || rc=1; done
+  return $rc
 }
 #: gplm -- your open PRs
 alias gplm="gh pr list --author @me"
@@ -780,10 +820,10 @@ alias gplm="gh pr list --author @me"
 alias gpq="gh pr list --search 'review-requested:@me'"
 #: gpc [pr] -- comment on a PR; bare, this branch's PR, else pick one
 gpc() { _gh_pr_cmd comment "$@" }
-#: gpa [pr] -- approve a PR; bare, this branch's PR, else pick one
-gpa() { _gh_pr_cmd "review --approve" "$@" }
-#: gpu [pr] -- update the PR branch from its base; bare, this branch's PR, else pick one
-gpu() { _gh_pr_cmd update-branch "$@" }
+#: gpa [pr] -- approve a PR; bare, this branch's PR, else pick, tab for several
+gpa() { _gh_pr_cmd -m "review --approve" "$@" }
+#: gpu [pr] -- update the PR branch from its base; bare, this branch's PR, else pick, tab for several
+gpu() { _gh_pr_cmd -m update-branch "$@" }
 #: gpdn [pr] -- names of the files a PR changes; bare, this branch's PR, else pick one
 gpdn() { _gh_pr_cmd "diff --name-only" "$@" }
 
@@ -1651,7 +1691,7 @@ giv() { _gi view "$@" }
 giw() { _gi "view --web" "$@" }
 #: gie [issue] -- edit an issue; bare, this branch's issue, else pick one
 gie() { _gi edit "$@" }
-#: gix [issue] -- close an issue (always confirms, -y skips); bare, this branch's issue, else pick one
+#: gix [issue] -- close an issue (always confirms, -y skips); bare, this branch's issue, else pick, tab for several
 gix() {
   local a n yes=0
   local -a args
@@ -1671,17 +1711,105 @@ gix() {
     fi
   done
   (( pick )) || [[ -n ${n:-} ]] || n=$(_gh_branch_issue) || n=
-  if [[ -z ${n:-} ]]; then
-    n=$(gh issue list --limit 100 --json number,title -q '.[] | "\(.number)\t\(.title)"' \
-      | fzf --delimiter='\t' --prompt='close issue> ' --preview='gh issue view {1}' --preview-window=right,60% \
-      | cut -f1) || return 1
-    [[ -n "$n" ]] || return 1
+  local -a picks
+  if [[ -n ${n:-} ]]; then
+    picks=($n)
+  else
+    picks=(${(f)"$(gh issue list --limit 100 --json number,title -q '.[] | "\(.number)\t\(.title)"' \
+      | fzf --multi --delimiter='\t' --prompt='close issue> ' --header='tab: multi-select' \
+        --preview='gh issue view {1}' --preview-window=right,60% \
+      | cut -f1)"})
+    (( $#picks )) || return 1
   fi
-  (( yes )) || _confirm "Close #$n?" || return 1
-  gh issue close $n "${args[@]}"
+  local rc=0
+  (( yes )) || _confirm "Close #${(j:, #:)picks}?" || return 1
+  for n in $picks; do gh issue close $n "${args[@]}" || rc=1; done
+  return $rc
 }
 #: gic [issue] -- comment on an issue; bare, this branch's issue, else pick one
 gic() { _gi comment "$@" }
+
+# gis: the gps of issues. Open issues, those assigned to you first, then yours,
+# then newest: author, assignees, labels, comments, age, and whether a
+# worktree-<N>-* branch for it exists here. On a terminal an fzf picker
+# (preview = the issue) that leads to an action menu; `gis -l`, a pipe, or no
+# fzf prints the plain table. `gis <N>` (or `#N`) skips the picker: that issue's
+# block, then the menu. Other args pass through to `gh issue list` (e.g.
+# `gis --label bug`).
+typeset -g _gh_issue_fields='number,title,author,assignees,labels,comments,updatedAt'
+typeset -g _gh_issue_jq_defs='
+  def c(code; s): "\u001b[\(code)m\(s)\u001b[0m";
+  def join_(a): a | map(select(. != "")) | join(" | ");
+  def age:
+    ([now - (.updatedAt | fromdateiso8601), 0] | max) as $s
+    | if $s < 3600 then "\($s / 60 | floor)m" elif $s < 86400 then "\($s / 3600 | floor)h" else "\($s / 86400 | floor)d" end;
+  def mine: any(.assignees[]?; .login == $me);
+  def who: if .author.login == $me then c("35"; "you") else .author.login end;
+  def assigned:
+    if mine then c("35"; "assigned to you")
+    elif (.assignees | length) > 0 then "assigned \([.assignees[].login] | join(", "))"
+    else c("2"; "unassigned") end;
+  def labels: [.labels[]?.name] | if length > 0 then c("36"; join(", ")) else "" end;
+  def talk: (.comments | length) as $n | if $n > 0 then "\($n) comments" else "" end;
+  def started: " \(.number) " as $n | if ($wt | index($n)) then c("33"; "worktree") else "" end;
+  def order: sort_by([(mine | not), (.author.login != $me), -.number]);
+  def row: "\(.number)\t\(c("1;32"; "#\(.number)")) \(.title[0:60])  \(join_([who, assigned, labels, started]))";
+  def block:
+    "\(c("1;32"; "#\(.number)")) \(.title)\n"
+    + "    \(join_([who, assigned, labels, started]))\n"
+    + "    \(join_([talk, "updated \(age) ago"]))";
+'
+# _gh_issue_wt: " N1 N2 ... " for the issue numbers of local worktree-<N>-* branches
+_gh_issue_wt() {
+  local -a ns
+  ns=(${(f)"$(git for-each-ref --format='%(refname:short)' 'refs/heads/worktree-*' 2>/dev/null)"})
+  ns=(${${(M)ns:#worktree-<->-*}#worktree-})
+  print -r -- " ${(j: :)${ns%%-*}} "
+}
+#: gis [-l] [N] [list args] -- open issues (yours first) with assignees, labels, age; picker, then an action menu
+unalias gis 2>/dev/null
+gis() {
+  local list=0 me rows n pick wt
+  [[ ${1:-} == (-l|--list) ]] && { list=1; shift }
+  me=$(_gh_me) || return
+  wt=$(_gh_issue_wt)
+  if [[ ${1:-} == (\#|)<-> ]]; then
+    n=${1#\#}
+    rows=$(gh issue view $n --json $_gh_issue_fields) || return
+    print -r -- "$rows" | jq -r --arg me "$me" --arg wt "$wt" "$_gh_issue_jq_defs"'block'
+    (( list )) || [[ ! -t 1 ]] || (( ! $+commands[fzf] )) || _gh_issue_act $n
+    return
+  fi
+  if (( list )) || [[ ! -t 1 ]] || (( ! $+commands[fzf] )); then
+    gh issue list --limit 100 "$@" --json $_gh_issue_fields \
+    | jq -r --arg me "$me" --arg wt "$wt" "$_gh_issue_jq_defs"'
+      if length == 0 then "No open issues" else order[] | block end' \
+    | _page
+    return
+  fi
+  rows=$(gh issue list --limit 100 "$@" --json $_gh_issue_fields \
+    | jq -r --arg me "$me" --arg wt "$wt" "$_gh_issue_jq_defs"'order[] | row') || return
+  [[ -n "$rows" ]] || { print -u2 "No open issues"; return 1 }
+  pick=$(print -r -- "$rows" | fzf --ansi --delimiter=$'\t' --with-nth=2 --prompt='issue> ' \
+    --header='enter: actions' --preview='gh issue view {1}' --preview-window=down,60%) || return 1
+  _gh_issue_act ${pick%%$'\t'*}
+}
+# Action menu for one issue number (called by gis). Close asks first (gix).
+_gh_issue_act() {
+  local n=$1 action
+  action=$(printf '%s\n' "assign me" browser "claude (cw)" close comment edit "start (gwc worktree)" view \
+    | fzf --prompt="#$n> " --height=~40%) || return 1
+  case $action in
+    view) _gh_paged issue view $n --comments ;;
+    browser) gh issue view $n --web ;;
+    comment) gh issue comment $n ;;
+    edit) gh issue edit $n ;;
+    "assign me") gh issue edit $n --add-assignee @me ;;
+    "start (gwc worktree)") gwc $n ;;
+    "claude (cw)") cw $n ;;
+    close) gix $n ;;
+  esac
+}
 unfunction gid 2>/dev/null
 # gco: bare, pick a local branch (most recent first, preview shows its log).
 # A single branch name (picked or typed) that is checked out in another worktree
