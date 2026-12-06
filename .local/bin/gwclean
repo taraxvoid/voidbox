@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# gwclean [--yes]: rescan (as gws -f does), then list every done item: a
+# worktree or local branch whose merged or closed PR has exactly its HEAD.
+# With --yes, remove those worktrees and delete those local branches. Each is
+# rechecked first and kept if it has local changes, moved since the scan, or its
+# directory is gone. Nothing else is ever removed; orphans stay put however old.
+set -euo pipefail
+
+yes=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    # no -y: the Claude deny rule keys on --yes, and one spelling keeps it whole
+    --yes) yes=(--yes) ;;
+    -h | --help) sed -n '2,/^set -/p' "$0" | sed '$d;s/^# \{0,1\}//'; exit 0 ;;
+    *) echo "gwclean: unknown argument: $1 (see gwclean --help)" >&2; exit 64 ;;
+  esac
+  shift
+done
+
+exec "$(dirname "${BASH_SOURCE[0]}")/gws" __clean ${yes[@]+"${yes[@]}"}

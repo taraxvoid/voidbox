@@ -19,7 +19,9 @@
       "git fetch *",
       "gh *",
       "gws",
-      "gws *"
+      "gws *",
+      "gwclean",
+      "gwclean *"
     ],
     "filesystem": {
       "allowWrite": [
@@ -187,7 +189,8 @@
       "Bash(git push *--force*)",
       "Bash(git push *-f *)",
       "Bash(git push origin :*)",
-      "Bash(gws *--yes*)"
+      "Bash(gws *--yes*)",
+      "Bash(gwclean *--yes*)"
     ],
     "ask": [
       "Edit(**/.github/workflows/**)",

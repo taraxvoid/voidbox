@@ -311,8 +311,8 @@ prompt; see #149.
 
 ## Claude worktree cleanup
 
-`gws --clean` rescans and lists every `done` item (a merged or closed PR's head is
-exactly the branch HEAD) across all repos; `gws --clean --yes` removes those
+`gwclean` rescans and lists every `done` item (a merged or closed PR's head is
+exactly the branch HEAD) across all repos; `gwclean --yes` removes those
 worktrees and deletes those local branches. Each one is rechecked first and kept if
 it has local changes, moved since the scan, or its directory is gone. Orphans are
 never removed, however old: the age column in `gws` is for triage only. Ignored
