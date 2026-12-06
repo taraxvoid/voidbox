@@ -178,12 +178,12 @@ state_of() { item_for "$1" | jq -r '.state + "|" + .reason'; }
   [[ "$output" == *"kept"* ]]
 }
 
-@test "table suggests gws --clean when items are done" {
+@test "table suggests gwclean when items are done" {
   main=$(make_repo personal/app)
   wt=$(add_worktree "$main" fin --push)
   set_prs "$main" "[{\"headRefName\":\"fin\",\"state\":\"MERGED\",\"headRefOid\":\"$(git -C "$wt" rev-parse HEAD)\",\"number\":2}]"
   run gws
-  [[ "$output" == *"gws --clean"* ]]
+  [[ "$output" == *"gwclean"* ]]
 }
 
 @test "no repos gives zero totals" {
@@ -346,18 +346,18 @@ merged() { set_prs "$1" "[{\"headRefName\":\"$2\",\"state\":\"MERGED\",\"headRef
   [[ "$output" == "orphaned  0d"*"lost"* ]]
 }
 
-@test "--clean without --yes changes nothing" {
+@test "gwclean without --yes changes nothing" {
   main=$(make_repo personal/app)
   wt=$(add_worktree "$main" fin --push)
   merged "$main" fin "$(git -C "$wt" rev-parse HEAD)"
-  run gws --clean
+  run gwclean
   [ "$status" -eq 0 ]
   [[ "$output" == *"would remove personal/app $wt fin"* ]]
   [ -d "$wt" ]
   git -C "$main" rev-parse -q --verify refs/heads/fin
 }
 
-@test "--clean --yes removes done worktrees and done bare branches" {
+@test "gwclean --yes removes done worktrees and done bare branches" {
   main=$(make_repo personal/app)
   wt=$(add_worktree "$main" fin --push)
   git -C "$main" checkout -q -b bare
@@ -365,7 +365,7 @@ merged() { set_prs "$1" "[{\"headRefName\":\"$2\",\"state\":\"MERGED\",\"headRef
   git -C "$main" checkout -q main
   set_prs "$main" "[{\"headRefName\":\"fin\",\"state\":\"MERGED\",\"headRefOid\":\"$(git -C "$wt" rev-parse HEAD)\",\"number\":1},
     {\"headRefName\":\"bare\",\"state\":\"CLOSED\",\"headRefOid\":\"$(git -C "$main" rev-parse bare)\",\"number\":2}]"
-  run gws --clean --yes
+  run gwclean --yes
   [ "$status" -eq 0 ]
   [[ "$output" == *"2 removed, 0 kept"* ]]
   [ ! -d "$wt" ]
@@ -376,45 +376,54 @@ merged() { set_prs "$1" "[{\"headRefName\":\"$2\",\"state\":\"MERGED\",\"headRef
   [ "$(jq .totals.done "$GWS_CACHE")" = 0 ]
 }
 
-@test "--clean --yes never touches orphans, however old" {
+@test "gwclean --yes never touches orphans, however old" {
   main=$(make_repo personal/app)
   wt=$(add_worktree "$main" lost)
   GIT_COMMITTER_DATE="2020-01-01T00:00:00Z" git -C "$wt" commit -q --allow-empty -m old
   wt2=$(add_worktree "$main" pushed-only --push)
-  run gws --clean --yes
+  run gwclean --yes
   [ "$status" -eq 0 ]
   [[ "$output" == *"0 removed, 0 kept"* ]]
   [ -d "$wt" ]
   [ -d "$wt2" ]
 }
 
-@test "--clean --yes keeps a done worktree with uncommitted files" {
+@test "gwclean --yes keeps a done worktree with uncommitted files" {
   main=$(make_repo personal/app)
   wt=$(add_worktree "$main" fin --push)
   merged "$main" fin "$(git -C "$wt" rev-parse HEAD)"
   touch "$wt/notes.txt"
-  run gws --clean --yes
+  run gwclean --yes
   [[ "$output" == *"keep    personal/app $wt fin (local changes)"* ]]
   [ -f "$wt/notes.txt" ]
 }
 
-@test "--clean --yes keeps a branch with commits after the merged PR" {
+@test "gwclean --yes keeps a branch with commits after the merged PR" {
   main=$(make_repo personal/app)
   wt=$(add_worktree "$main" fin --push)
   merged "$main" fin "$(git -C "$wt" rev-parse HEAD)"
   git -C "$wt" commit -q --allow-empty -m more
-  run gws --clean --yes
+  run gwclean --yes
   [[ "$output" == *"0 removed"* ]]
   [ -d "$wt" ]
   [ "$(item_for "$wt" | jq -r .state)" = orphaned ]
 }
 
-@test "--clean --yes removes a locked done worktree" {
+@test "gwclean --yes removes a locked done worktree" {
   main=$(make_repo personal/app)
   wt=$(add_worktree "$main" fin --push)
   merged "$main" fin "$(git -C "$wt" rev-parse HEAD)"
   git -C "$main" worktree lock "$wt"
-  run gws --clean --yes
+  run gwclean --yes
   [[ "$output" == *"1 removed"* ]]
   [ ! -d "$wt" ]
+}
+
+@test "gwclean rejects unknown arguments; gws no longer takes --clean" {
+  run gwclean --nope
+  [ "$status" -eq 64 ]
+  run gwclean -y
+  [ "$status" -eq 64 ]
+  run gws --clean
+  [ "$status" -eq 64 ]
 }

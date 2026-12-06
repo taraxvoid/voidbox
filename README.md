@@ -165,10 +165,15 @@ Thread node IDs (and the REST comment IDs to reply to) come from a
 `gh api graphql` query over `reviewThreads`, which the hook allows because it is read-only.
 
 Deployment reviews (environments with required reviewers) work the same way. `gh
-pending-deploys` (zsh `gdp`) lists waiting runs with their environments and is in
-`permissions.allow`. `gh review-deploy <approved|rejected> <run-id> [comment]` (zsh `gda`
-approves, `gdx` rejects; bare, both open an fzf picker) looks up the environments you can review and POSTs the decision.
-It is deliberately not in `permissions.allow`, so Claude has to ask before it runs.
+pending-deploys` lists waiting runs with their environments and is in
+`permissions.allow`. `gh review-deploy <approved|rejected> <run-id> [comment]` looks up
+the environments you can review, POSTs the decision and prints each environment with the
+deployment it created. It is deliberately not in `permissions.allow`, so Claude has to ask before it runs.
+In zsh, `gds` is a picker over the waiting reviews (workflow, branch, commit, who
+triggered it, whether you can approve) leading to an action menu, `gdp` prints the same
+table, and `gda`/`gdx` approve or reject: with a run id at once, bare through a
+multi-select picker and a y/N confirm. A finished approval or rejection (from `gda`,
+`gdx` or the `gds` menu) reports the run, ref, environments, deployment ids and run url.
 GitHub notifies you of waiting reviews itself (Settings > Notifications > Actions).
 
 The hook also single-quotes bare `{owner}`/`{repo}`/`{branch}` words in `gh api`
@@ -245,6 +250,13 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   lines, and saves the full log to `~/.cache/claude-push-checks/failed-<repo>.log`.
   Override with `CLAUDE_ALLOW_PUSH_HOOKS=1` (the dispatcher runs the repo's hook,
   unsandboxed).
+- Claude's git reaches GitHub over HTTPS: the fragment's `gitConfig` also sets
+  `url.https://github.com/.insteadOf git@github.com:`, so `git@github.com:`
+  remotes authenticate through the `gh auth git-credential` helper in
+  `.gitconfig`. SSH depends on the agent holding a key, which only happens after
+  your own first ssh of the session, and an agent can't answer a passphrase or
+  security-key prompt, so a push would fail and stop the session. Your own
+  shells keep SSH; remotes are not changed.
 - `git-remote-guard.sh` (PreToolUse on `git push|fetch|ls-remote`) blocks the call
   unless git would read its config only from the expected files. The sandbox
   protects `.git/config` and `.git/hooks`, but a worktree's `.git` file and its
@@ -326,8 +338,8 @@ prompt; see #149.
 
 ## Claude worktree cleanup
 
-`gws --clean` rescans and lists every `done` item (a merged or closed PR's head is
-exactly the branch HEAD) across all repos; `gws --clean --yes` removes those
+`gwclean` rescans and lists every `done` item (a merged or closed PR's head is
+exactly the branch HEAD) across all repos; `gwclean --yes` removes those
 worktrees and deletes those local branches. Each one is rechecked first and kept if
 it has local changes, moved since the scan, or its directory is gone. Orphans are
 never removed, however old: the age column in `gws` is for triage only. Ignored

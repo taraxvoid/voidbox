@@ -11,9 +11,8 @@
 #   gws --refresh --bg   same, detached (for the SessionStart hook)
 #   gws --here [dir]     one line for the worktree holding dir (default cwd);
 #                        exits 2 if it is orphaned
-#   gws --clean [--yes]  rescan, then list (or with --yes, remove) every done
-#                        item: its worktree and its local branch. Nothing else
-#                        is ever removed; orphans stay put however old they are
+#
+# gwclean [--yes] lists (or removes) the done items.
 #
 # An item is a non-main worktree, or a local branch with commits on no remote
 # and no worktree, in any repo at $GWS_ROOTS/*/* (default ~/projects/*/*).
@@ -186,7 +185,7 @@ render() { # <all 0|1>: table of items from the cache
   ' "$cache" | column -t -s "$(printf '\t')"
   jq -r '
     "\(.totals.orphaned) orphaned, \(.totals.unknown) unknown, \(.totals.tracked) tracked, \(.totals.done) done (scanned \(.scanned_at); gws -f rescans)",
-    (if .totals.done > 0 then "gws --clean lists what removing the done items would delete" else empty end)
+    (if .totals.done > 0 then "gwclean lists what removing the done items would delete" else empty end)
   ' "$cache"
 }
 
@@ -232,7 +231,7 @@ clean() { # <yes 0|1>: remove done worktrees and branches, rechecking each first
     echo "$removed removed, $kept kept"
     if [ "$removed" -gt 0 ]; then scan_all; fi
   else
-    echo "dry run, $kept kept; run gws --clean --yes to remove"
+    echo "dry run, $kept kept; run gwclean --yes to remove"
   fi
 }
 
@@ -290,7 +289,7 @@ while [ $# -gt 0 ]; do
     --refresh) mode=refresh ;;
     -f | --force) force=1 ;;
     --bg) bg=1 ;;
-    --clean) mode=clean ;;
+    __clean) mode=clean ;; # internal: gwclean
     --yes) yes=1 ;;
     --here)
       mode=here

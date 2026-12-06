@@ -64,3 +64,68 @@ zc() {
     gpdn' "$BATS_TEST_DIRNAME/../.zsh_aliases"
   [ "$output" = "gh pr diff --name-only" ]
 }
+
+# zp <code>: like zc, but the picker prints $PICKS (one PR per line) and logs its
+# args, and gpm, gpma and gpx also see a terminal.
+zp() {
+  : >"$HOME/gh-calls"
+  zsh -fc '
+    source "$0"
+    gh() { print -r -- "gh $*" >>"$HOME/gh-calls" }
+    _gh_pr_current() { [[ -n ${PR-} ]] && print -r -- $PR }
+    _gh_pr_pick() { print -r -- "pick $*" >>"$HOME/gh-calls"; print -l ${=PICKS} }
+    _gh_pr_auto_ok() { return 1 }
+    commands[fzf]=/usr/bin/true
+    for f in _gh_pr_cmd gpm gpma gpx; do
+      functions[$f]=${functions[$f]//"[[ -t 1 ]]"/true}
+      functions[$f]=${functions[$f]//"[[ ! -t 1 ]]"/false}
+    done
+    '"$1" "$BATS_TEST_DIRNAME/../.zsh_aliases"
+}
+
+@test "_gh_pr_pick -m runs fzf with --multi and prints every picked number" {
+  run zsh -fc '
+    source "$0"
+    _gh_me() { print me }
+    gh() { print "[]" }
+    jq() { cat >/dev/null; print -r -- "3	a"; print -r -- "5	b" }
+    fzf() { print -r -- "fzf $*" >&2; cat }
+    _gh_pr_pick -m "PR> " ""' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"fzf --multi "*"--header=tab: multi-select"* ]]
+  [[ "$output" == *$'\n3\n5' ]]
+  run zsh -fc '
+    source "$0"
+    _gh_me() { print me }
+    gh() { print "[]" }
+    jq() { cat >/dev/null; print -r -- "3	a" }
+    fzf() { print -r -- "fzf $*" >&2; cat }
+    _gh_pr_pick "PR> " ""' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  [[ "$output" != *--multi* ]]
+  [[ "$output" == *$'\n3' ]]
+}
+
+@test "multi-select shortcuts run on each picked PR; interactive ones pick one" {
+  PICKS="3 5" run zp 'gpa; gprd'
+  [[ "$(cat "$HOME/gh-calls")" == *"pick -m PR review> "*"gh pr review --approve 3"*"gh pr review --approve 5"*"gh pr ready 3"*"gh pr ready 5"* ]]
+  PICKS=3 run zp 'gpv'
+  [[ "$(cat "$HOME/gh-calls")" == *"pick PR view> "* ]]
+}
+
+@test "bare gpm, gpma and gpx with no branch PR act on every picked PR" {
+  PICKS="3 5" run zp 'gpm -y; gpma; gpx -y'
+  calls=$(cat "$HOME/gh-calls")
+  [[ "$calls" == *"pick -m PR merge> "*"gh pr merge 3 --squash"*"gh pr merge 5 --squash"* ]]
+  [[ "$calls" == *"pick -m PR automerge> "*"gh pr merge 3 --squash --auto --delete-branch"*"gh pr merge 5 --squash --auto --delete-branch"* ]]
+  [[ "$calls" == *"pick -m PR close> "*"gh pr close 3 --delete-branch"*"gh pr close 5 --delete-branch"* ]]
+  PR=7 PICKS="3 5" run zp 'gpx -y'
+  [ "$(cat "$HOME/gh-calls")" = "gh pr close 7 --delete-branch" ]
+}
+
+@test "gpx and gpma take several PRs; gpx confirms each and keeps going" {
+  run zp 'gpx 3 "#5" </dev/null; print rc=$?'
+  [[ "$output" == *"Close #3"*"Close #5"*"rc=1"* ]]
+  [[ "$(cat "$HOME/gh-calls")" != *"pr close"* ]]
+  run zp 'gpma -R o/r 3 5'
+  [[ "$(cat "$HOME/gh-calls")" == *"gh pr merge 3 --squash --auto --delete-branch -R o/r"*"gh pr merge 5 --squash --auto --delete-branch -R o/r"* ]]
+}

@@ -23,7 +23,9 @@
       "git fetch *",
       "gh *",
       "gws",
-      "gws *"
+      "gws *",
+      "gwclean",
+      "gwclean *"
     ],
     "filesystem": {
       "allowWrite": [
@@ -192,7 +194,8 @@
       "Bash(git push *--force*)",
       "Bash(git push *-f *)",
       "Bash(git push origin :*)",
-      "Bash(gws *--yes*)"
+      "Bash(gws *--yes*)",
+      "Bash(gwclean *--yes*)"
     ],
     "ask": [
       "Edit(**/.github/workflows/**)",
@@ -349,6 +352,7 @@
     ]
   },
   "gitConfig": {
-    "core.hooksPath": "~/.dotfiles/.claude/git-hooks"
+    "core.hooksPath": "~/.dotfiles/.claude/git-hooks",
+    "url.https://github.com/.insteadOf": "git@github.com:"
   }
 }

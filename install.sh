@@ -145,6 +145,7 @@ link .config/mise-global.toml "$HOME/.config/mise/config.toml"
 link .local/bin/sbx
 link .local/bin/git-autofetch
 link .local/bin/gws
+link .local/bin/gwclean
 mkdir -p "$HOME"/projects/{personal,ravenflight,untrusted} "$HOME"/worktrees/{personal,ravenflight,untrusted}
 
 if [ "$LINK_ONLY" = 1 ]; then
