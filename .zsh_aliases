@@ -397,9 +397,11 @@ alias gma="git merge --abort"
 # BLOCKED or BEHIND); otherwise, or with --no-auto or --admin, it merges now.
 # Auto-merge does not ask; merging now confirms first unless given -y/--yes
 # (dropped before `gh pr merge`) or an explicit --auto (passed through). Other
-# flags pass through (e.g. `gpm --admin`) and apply to every PR. A PR that fails
-# or is declined does not stop the rest; gpm then exits 1.
-#: gpm [pr...] [-y] [--no-auto] [merge flags] -- squash-merge PRs (A-B is a range; bare, this branch's PR, else pick, tab for several); auto-merge when the repo allows it, else confirms unless -y
+# flags pass through (e.g. `gpm --admin`) and apply to every PR. -y/--yes/--confirm
+# merges unattended: it stops at the first PR that fails (conflict, failing
+# required checks, ...) and leaves the rest untouched. Without it, a failed or
+# declined PR does not stop the rest. Either way gpm then exits 1.
+#: gpm [pr...] [-y|--confirm] [--no-auto] [merge flags] -- squash-merge PRs (A-B is a range; bare, this branch's PR, else pick, tab for several); auto-merge when the repo allows it, else confirms; -y skips confirms and stops at the first failure
 unalias gpm 2>/dev/null
 gpm() {
   local target label a repo REPLY skip=0 auto=1 rc=0
@@ -407,7 +409,7 @@ gpm() {
   local -i i n
   for a in "$@"; do
     case $a in
-      -y|--yes) skip=1 ;;
+      -y|--yes|--confirm) skip=1 ;;
       --no-auto) auto=0 ;;
       --auto) skip=1; auto=0; args+=("$a") ;;
       --admin) auto=0; args+=("$a") ;;
@@ -450,13 +452,13 @@ gpm() {
       else
         print -u2 -- "Enabling auto-merge for $label (merge state $REPLY)"
       fi
-      gh pr merge $target --squash --auto "${args[@]}" || rc=1
+      gh pr merge $target --squash --auto "${args[@]}" || { rc=1; (( skip )) && break }
       continue
     fi
     if (( ! skip )); then
       _confirm "Squash-merge $label${args:+ (${args[*]})}?" || { rc=1; continue }
     fi
-    gh pr merge $target --squash "${args[@]}" || rc=1
+    gh pr merge $target --squash "${args[@]}" || { rc=1; (( skip )) && break }
   done
   return $rc
 }
@@ -558,7 +560,7 @@ gpx() {
   local -a args prs
   local -i i
   for a in "$@"; do
-    case $a in -y|--yes) yes=1 ;; *) args+=("$a") ;; esac
+    case $a in -y|--yes|--confirm) yes=1 ;; *) args+=("$a") ;; esac
   done
   for (( i = 1; i <= $#args; i++ )); do
     case ${args[i]} in
@@ -1833,7 +1835,7 @@ gix() {
   local a n yes=0
   local -a args
   for a in "$@"; do
-    case $a in -y|--yes) yes=1 ;; *) args+=("$a") ;; esac
+    case $a in -y|--yes|--confirm) yes=1 ;; *) args+=("$a") ;; esac
   done
   local i pick=0
   if [[ ${args[1]:-} == (-p|--pick) ]]; then
