@@ -665,7 +665,7 @@ JSON
   [[ "$output" == *"#5: no open review threads"* ]]
 }
 
-@test "gpm merges every PR given, expands A-B ranges, and keeps going past a failure" {
+@test "gpm merges every PR given, expands A-B ranges, and stops at a failure when unattended" {
   AUTO=true run zm 'gpm 3 "#5" 8-10; cat "$HOME/gh-calls"'
   [ "$status" -eq 0 ]
   for n in 3 5 8 9 10; do [[ "$output" == *"gh pr merge $n --squash --auto"* ]]; done
@@ -676,10 +676,12 @@ JSON
   [[ "$output" != *"pr merge"* ]]
   run zm 'gpm -y --no-auto -R o/r 3 4; cat "$HOME/gh-calls"'
   [[ "$output" == *"gh pr merge 3 --squash -R o/r"*"gh pr merge 4 --squash -R o/r"* ]]
-  # a failed merge does not stop the next PR, and gpm exits 1
-  run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"; [[ $* != "pr merge 3 "* ]] }
-    gpm -y --no-auto 3 4; print rc=$?; cat "$HOME/gh-calls"'
-  [[ "$output" == *"rc=1"*"gh pr merge 3 --squash"*"gh pr merge 4 --squash"* ]]
+  # unattended (-y/--confirm), a failed merge stops the rest and gpm exits 1
+  for flag in -y --confirm; do
+    run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"; [[ $* != "pr merge 3 "* ]] }
+      gpm '$flag' --no-auto 3 4; print rc=$?; cat "$HOME/gh-calls"'
+    [[ "$output" == *"rc=1"*"gh pr merge 3 --squash"* && "$output" != *"pr merge 4"* ]]
+  done
 }
 
 # zc <code>: run code with gh (calls to $HOME/gh-calls) and claude (prints its
