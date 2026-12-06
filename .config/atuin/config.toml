@@ -1,10 +1,12 @@
-# Local-only shell history. Up-arrow is scoped to the current directory; ctrl-r
-# searches everything (ctrl-r again inside the picker cycles the filter mode).
+# Local-only shell history. ctrl-r searches everything (ctrl-r again inside the
+# picker cycles the filter mode). Up/down arrows are not atuin's picker: .zshrc
+# runs `atuin init zsh --disable-up-arrow` and binds its own widgets, which step
+# through `atuin search --search-mode prefix --filter-mode directory` like zsh's
+# per-directory history. The settings below only affect the ctrl-r picker.
 auto_sync = false
 update_check = false
 search_mode = "fuzzy"
 filter_mode = "global"
-filter_mode_shell_up_key_binding = "directory"
 # keep the picker inline so the prompt and scrollback stay visible
 style = "compact"
 inline_height = 20

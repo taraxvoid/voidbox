@@ -153,17 +153,64 @@ _cache_eval flux flux completion zsh
 # own because $EDITOR is vim (it does that whenever $EDITOR or $VISUAL contains "vi").
 bindkey -e
 
-# Bind Up and Down arrow keys for Fish-like history searching. Terminals in
-# application mode (Crostini, ghostty, tmux) send ^[OA/^[OB instead of ^[[A/^[[B.
-bindkey '^[[A' history-substring-search-up
-bindkey '^[[B' history-substring-search-down
-[[ -n $terminfo[kcuu1] ]] && bindkey "$terminfo[kcuu1]" history-substring-search-up
-[[ -n $terminfo[kcud1] ]] && bindkey "$terminfo[kcud1]" history-substring-search-down
+# Up/Down arrows search history by the typed prefix. With atuin they are scoped to
+# the current directory like zsh's per-directory history; without it they fall back
+# to history-substring-search. Terminals in application mode (Crostini, ghostty,
+# tmux) send ^[OA/^[OB instead of ^[[A/^[[B.
+_up_keys=('^[[A' '^[OA' $terminfo[kcuu1])
+_down_keys=('^[[B' '^[OB' $terminfo[kcud1])
 
-# atuin: replaces up-arrow (scoped to the current directory, see .config/atuin) and
-# ctrl-r (global) with its picker, so it must come after the bindings above and fzf's.
-# First run: `atuin import auto` pulls in the old ~/.zsh_history.
-_cache_eval atuin atuin init zsh
+if (( $+commands[atuin] )); then
+  # ctrl-r (global picker) comes from atuin's init, so it must come after fzf's.
+  # --disable-up-arrow: the widgets below replace atuin's up-arrow picker.
+  # First run: `atuin import auto` pulls in the old ~/.zsh_history.
+  # The cache key is atuin-noup so a cache generated without the flag is not reused.
+  _cache_eval atuin-noup atuin init zsh --disable-up-arrow
+
+  # Prefix search over this directory's history. The first press snapshots the
+  # buffer as the prefix and fetches the matches (newest first, de-duplicated);
+  # further presses step through them. Down past the newest match restores the
+  # typed text. Multi-line buffers keep normal line navigation.
+  typeset -ga _atuin_hits=()
+  typeset -gi _atuin_idx=0
+  typeset -g _atuin_prefix='' _atuin_shown=''
+  _atuin_nav() {
+    emulate -L zsh
+    local dir=$1 out
+    if [[ $LASTWIDGET != _atuin_(up|down) || $BUFFER != "$_atuin_shown" ]]; then
+      if [[ $BUFFER == *$'\n'* || $dir == down ]]; then
+        zle ${dir}-line-or-history
+        return
+      fi
+      _atuin_prefix=$BUFFER _atuin_idx=0
+      out=$(atuin search --cmd-only --print0 --limit 200 --search-mode prefix \
+        --filter-mode directory -- "$BUFFER" 2>/dev/null)
+      _atuin_hits=(${(u)${(0)out}:#})
+    fi
+    if [[ $dir == up ]]; then
+      (( _atuin_idx < $#_atuin_hits )) || { zle beep; return }
+      (( _atuin_idx++ ))
+    else
+      (( _atuin_idx > 0 )) || { zle beep; return }
+      (( _atuin_idx-- ))
+    fi
+    if (( _atuin_idx )); then BUFFER=$_atuin_hits[_atuin_idx]; else BUFFER=$_atuin_prefix; fi
+    _atuin_shown=$BUFFER
+    CURSOR=$#BUFFER
+  }
+  _atuin_up() { _atuin_nav up }
+  _atuin_down() { _atuin_nav down }
+  zle -N _atuin_up
+  zle -N _atuin_down
+  for _k in $_up_keys; do bindkey $_k _atuin_up; done
+  for _k in $_down_keys; do bindkey $_k _atuin_down; done
+  unset _k
+else
+  for _k in $_up_keys; do bindkey $_k history-substring-search-up; done
+  for _k in $_down_keys; do bindkey $_k history-substring-search-down; done
+  unset _k
+fi
+unset _up_keys _down_keys
 
 # Word navigation: ctrl+arrows (^[[1;5), alt+arrows (^[[1;3 xterm/ghostty, ^[^[[ and
 # ^[[1;9 for some macOS terminals), in both normal and application cursor mode.
