@@ -92,6 +92,22 @@ type = "shell"
 command = "\"$HERDR_BIN_PATH\" agent list | jq -r '.result.agents as $a | (($a | map(.focused == true) | index(true)) // -1) as $f | [range(0; $a | length) | select($a[.].agent_status == \"blocked\")] as $b | ((([$b[] | select(. < $f)] | reverse) + ($b | reverse))[0]) as $i | if $i == null then empty else $a[$i].pane_id end' | { read -r id; [ -z \"$id\" ] || \"$HERDR_BIN_PATH\" agent focus \"$id\"; }"
 description = "previous agent waiting for input"
 
+# cycle tabs with no agent in any pane, across all workspaces (ordered by
+# workspace then tab number), after/before the focused tab, wrapping; no-ops
+# when every tab has an agent. Mirrors next_tab and previous_tab
+# (ctrl+] / ctrl+[) with cmd added.
+[[keys.command]]
+key = "cmd+ctrl+]"
+type = "shell"
+command = '''"$HERDR_BIN_PATH" api snapshot | jq -r '(.result // .) | (.snapshot // .) as $s |($s.workspaces | map({(.workspace_id): .number}) | add) as $wn | [$s.panes[] | select(.agent != null) | .tab_id] as $busy | ($s.tabs | sort_by($wn[.workspace_id], .number)) as $a | (($a | map(.tab_id == $s.focused_tab_id) | index(true)) // -1) as $f | [range(0; $a | length) | select($a[.].tab_id as $t | any($busy[]; . == $t) | not)] as $b | (([$b[] | select(. > $f)] + $b)[0]) as $i | if $i == null then empty else $a[$i].tab_id end' | { read -r id; [ -z "$id" ] || "$HERDR_BIN_PATH" tab focus "$id"; }'''
+description = "next non-agent tab"
+
+[[keys.command]]
+key = "cmd+ctrl+["
+type = "shell"
+command = '''"$HERDR_BIN_PATH" api snapshot | jq -r '(.result // .) | (.snapshot // .) as $s |($s.workspaces | map({(.workspace_id): .number}) | add) as $wn | [$s.panes[] | select(.agent != null) | .tab_id] as $busy | ($s.tabs | sort_by($wn[.workspace_id], .number)) as $a | (($a | map(.tab_id == $s.focused_tab_id) | index(true)) // -1) as $f | [range(0; $a | length) | select($a[.].tab_id as $t | any($busy[]; . == $t) | not)] as $b | ((([$b[] | select(. < $f)] | reverse) + ($b | reverse))[0]) as $i | if $i == null then empty else $a[$i].tab_id end' | { read -r id; [ -z "$id" ] || "$HERDR_BIN_PATH" tab focus "$id"; }'''
+description = "previous non-agent tab"
+
 # agent picker: waiting first, then most recently active (ai in .zsh_aliases)
 [[keys.command]]
 key = "ctrl+g"
