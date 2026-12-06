@@ -29,14 +29,14 @@ nav() {
 }
 
 @test "init disables atuin's own up-arrow" {
-  run rg -F 'atuin init zsh --disable-up-arrow' "$zshrc"
+  run grep -F 'atuin init zsh --disable-up-arrow' "$zshrc"
   [ "$status" -eq 0 ]
 }
 
 @test "up asks atuin for prefix matches scoped to the directory" {
   run nav "git s" up
   [ "$status" -eq 0 ]
-  run rg -F -- '--cmd-only --print0' "$ATUIN_LOG"
+  run grep -F -- '--cmd-only --print0' "$ATUIN_LOG"
   [[ $output == *"--search-mode prefix"* && $output == *"--filter-mode directory"* ]]
   [[ $output == *"-- git s" ]]
 }
