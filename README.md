@@ -322,8 +322,12 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   and leave it running (without the idle timeout set to 0 it exits after an
   hour of inactivity). The client passes the Claude session's sandbox proxy
   along, so the browser's network traffic goes through the same domain
-  allowlist, and the daemon relaunches the browser (dropping open tabs) when a
-  new Claude session's proxy differs from the last one. Only the network is
+  allowlist. The sandbox hands every Bash command fresh proxy credentials, so
+  the daemon relaunches the browser (dropping open tabs, cookies set by the
+  page and snapshot refs) on each `agent-browser` call. CLAUDE.md tells Claude
+  to run each browser flow in one Bash call (`&&` or `agent-browser batch`).
+  Not forwarding the proxy would keep state, but the unsandboxed browser would
+  then skip the domain allowlist (#228). Only the network is
   limited: the daemon itself is unsandboxed, so `file://` pages, downloads and
   the browser profile's cookies and storage are within Claude's reach without a
   prompt. Keep the `dev` profile free of logins you don't want Claude to use.
