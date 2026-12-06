@@ -26,6 +26,7 @@ starship = "1.26.0"
 "aqua:rtk-ai/rtk" = "1.2.1" # trial: compresses CLI output for agents; activate with `rtk init -g`
 shellcheck = "0.11.0"
 "npm:@anthropic-ai/sandbox-runtime" = "0.0.83" # srt: the sbx backend where bwrap is absent (macOS)
+"aqua:atuinsh/atuin" = "18.25.1" # shell history in sqlite with cwd, up-arrow per directory; config in .config/atuin
 herdr = "0.9.5"
 lazygit = "0.66.3"
 yazi = "26.9.1" # file manager, config in .config/yazi

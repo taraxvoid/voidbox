@@ -160,6 +160,11 @@ bindkey '^[[B' history-substring-search-down
 [[ -n $terminfo[kcuu1] ]] && bindkey "$terminfo[kcuu1]" history-substring-search-up
 [[ -n $terminfo[kcud1] ]] && bindkey "$terminfo[kcud1]" history-substring-search-down
 
+# atuin: replaces up-arrow (scoped to the current directory, see .config/atuin) and
+# ctrl-r (global) with its picker, so it must come after the bindings above and fzf's.
+# First run: `atuin import auto` pulls in the old ~/.zsh_history.
+_cache_eval atuin atuin init zsh
+
 # Word navigation: ctrl+arrows (^[[1;5), alt+arrows (^[[1;3 xterm/ghostty, ^[^[[ and
 # ^[[1;9 for some macOS terminals), in both normal and application cursor mode.
 # select-word-style bash (above) makes backward-word/forward-word stop at / . etc.
@@ -199,27 +204,26 @@ zstyle ':fzf-tab:*' switch-group '<' '>'
 # be sourced last.
 _zfind "$_brew/share/zsh-autosuggestions/zsh-autosuggestions.zsh" /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh && source $REPLY
 
-# Autosuggestions come from global history, so `cd ` would suggest a relative path
-# last used in some other repo. For cd/pushd, take the newest history entry whose
-# target exists from $PWD; everything else uses the stock history strategy.
-_zsh_autosuggest_strategy_history_cwd() {
-  emulate -L zsh
-  setopt extendedglob
-  if [[ $1 != (cd|pushd)' '* ]]; then
-    _zsh_autosuggest_strategy_history "$1"
-    return
-  fi
-  local prefix="${1//(#m)[\\*?[\]<>()|^~#]/\\$MATCH}" n dir
-  # (k) with (R): every history number whose entry matches; (On): newest first
-  for n in ${(On)${(k)history[(R)$prefix*]}}; do
-    dir=${(Q)${(z)history[$n]}[2]}
-    if [[ -z $dir || $dir == - || -d ${dir/#\~/$HOME} ]]; then
-      typeset -g suggestion=$history[$n]
-      return
-    fi
-  done
-}
-ZSH_AUTOSUGGEST_STRATEGY=(history_cwd)
+# Autosuggestions come from atuin, which records the cwd of every command: prefer
+# the newest match run in this directory, and fall back to global history except for
+# cd/pushd (a relative path last used in another repo would be wrong here). Without
+# atuin, the stock history strategy applies.
+if (( $+commands[atuin] )); then
+  _zsh_autosuggest_strategy_atuin() {
+    emulate -L zsh
+    local mode s
+    for mode in directory global; do
+      [[ $mode == global && $1 == (cd|pushd)' '* ]] && break
+      s=$(atuin search --cmd-only --limit 1 --search-mode prefix --filter-mode $mode -- "$1" 2>/dev/null)
+      s=${s%%$'\n'*}
+      if [[ $s == "$1"* ]]; then
+        typeset -g suggestion=$s
+        return
+      fi
+    done
+  }
+  ZSH_AUTOSUGGEST_STRATEGY=(atuin)
+fi
 _zfind "$_brew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh && source $REPLY
 unset _brew
 

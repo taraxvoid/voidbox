@@ -69,7 +69,12 @@ The zsh config detects what is installed instead of branching on OS:
   plugins (git, smart-enter) are pinned by commit and hash in
   `.config/yazi/package.toml` and fetched by `install.sh` (`ya pkg install`);
   bump them with `ya pkg upgrade`, Renovate doesn't.
-- Generated init scripts (zoxide, fzf, starship) are cached in `~/.cache/zsh`
+- Shell history is atuin (pinned in the global mise config, local only, no sync):
+  up-arrow searches the current directory's history, ctrl-r everything, and
+  autosuggestions prefer commands run in the current directory. Run
+  `atuin import auto` once to bring in the old `~/.zsh_history`. Config in
+  `.config/atuin/config.toml`.
+- Generated init scripts (zoxide, fzf, starship, atuin) are cached in `~/.cache/zsh`
   and regenerated when the tool's binary changes; delete that dir to force it.
 - rtk (trial, pinned in the global mise config): `rtk init -g` registers a
   Claude Code PreToolUse hook that rewrites supported commands to `rtk <cmd>`
