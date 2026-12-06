@@ -1,0 +1,12 @@
+# Local-only shell history. Up-arrow is scoped to the current directory; ctrl-r
+# searches everything (ctrl-r again inside the picker cycles the filter mode).
+auto_sync = false
+update_check = false
+search_mode = "fuzzy"
+filter_mode = "global"
+filter_mode_shell_up_key_binding = "directory"
+# keep the picker inline so the prompt and scrollback stay visible
+style = "compact"
+inline_height = 20
+# commands starting with a space are not saved (same as HIST_IGNORE_SPACE)
+history_filter = ["^ "]

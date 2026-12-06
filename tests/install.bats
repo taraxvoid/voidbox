@@ -25,6 +25,7 @@ setup() {
   [ "$(readlink "$HOME/.config/ghostty/config")" = "$HOME/.dotfiles/.config/ghostty/config" ]
   [ "$(readlink "$HOME/.config/yazi/yazi.toml")" = "$HOME/.dotfiles/.config/yazi/yazi.toml" ]
   [ "$(readlink "$HOME/.config/yazi/package.toml")" = "$HOME/.dotfiles/.config/yazi/package.toml" ]
+  [ "$(readlink "$HOME/.config/atuin/config.toml")" = "$HOME/.dotfiles/.config/atuin/config.toml" ]
   [ -r "$HOME/.zshrc" ]
 }
 
