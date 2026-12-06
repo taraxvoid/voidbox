@@ -122,9 +122,10 @@ zp() {
   [ "$(cat "$HOME/gh-calls")" = "gh pr close 7 --delete-branch" ]
 }
 
-@test "gpx and gpma take several PRs; gpx confirms each and keeps going" {
+@test "gpx and gpma take several PRs; gpx confirms once for the lot" {
   run zp 'gpx 3 "#5" </dev/null; print rc=$?'
-  [[ "$output" == *"Close #3"*"Close #5"*"rc=1"* ]]
+  [[ "$output" == *"Close #3, #5 and delete their branches?"*"rc=1"* ]]
+  [[ "$output" != *"Close #5 and"* ]]
   [[ "$(cat "$HOME/gh-calls")" != *"pr close"* ]]
   run zp 'gpma -R o/r 3 5'
   [[ "$(cat "$HOME/gh-calls")" == *"gh pr merge 3 --squash --auto --delete-branch -R o/r"*"gh pr merge 5 --squash --auto --delete-branch -R o/r"* ]]

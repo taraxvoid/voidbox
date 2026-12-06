@@ -550,10 +550,11 @@ gpdq() {
 }
 # gpx: close PRs and delete their branches. Every non-flag arg is a PR
 # (number/URL/branch); bare, the current branch's open PR, else (on a terminal
-# with fzf) the ones picked from open PRs (tab multi-selects). Confirms each
-# first unless given -y/--yes; other flags pass through to `gh pr close`. A PR
-# that fails or is declined does not stop the rest; gpx then exits 1.
-#: gpx [pr...] -- close PRs and delete their branches; bare, this branch's PR, else pick, tab for several (confirms)
+# with fzf) the ones picked from open PRs (tab multi-selects). Confirms once for
+# the whole selection unless given -y/--yes/--confirm; declining closes nothing.
+# Other flags pass through to `gh pr close`. A PR that fails does not stop the
+# rest; gpx then exits 1.
+#: gpx [pr...] -- close PRs and delete their branches; bare, this branch's PR, else pick, tab for several (confirms once)
 unalias gpx 2>/dev/null
 gpx() {
   local target label a yes=0 rc=0
@@ -580,11 +581,18 @@ gpx() {
       print -u2 "gpx: this branch has no open PR"; return 1
     fi
   fi
-  for target in $prs; do
-    if (( ! yes )); then
-      [[ $target == <-> ]] && label="#$target" || label=$target
-      _confirm "Close $label and delete its branch?" || { rc=1; continue }
+  if (( ! yes )); then
+    local -a labels
+    for target in $prs; do
+      [[ $target == <-> ]] && labels+=("#$target") || labels+=($target)
+    done
+    if (( $#prs > 1 )); then
+      _confirm "Close ${(j:, :)labels} and delete their branches?" || return 1
+    else
+      _confirm "Close $labels[1] and delete its branch?" || return 1
     fi
+  fi
+  for target in $prs; do
     gh pr close $target --delete-branch "${args[@]}" || rc=1
   done
   return $rc
