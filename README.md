@@ -70,12 +70,16 @@ The zsh config detects what is installed instead of branching on OS:
   `.config/yazi/package.toml` and fetched by `install.sh` (`ya pkg install`);
   bump them with `ya pkg upgrade`, Renovate doesn't.
 - Shell history is atuin (pinned in the global mise config, local only, no sync):
-  up-arrow searches the current directory's history, ctrl-r everything, and
-  autosuggestions prefer commands run in the current directory. Run
+  up/down arrows step through the current directory's history matching what is
+  typed (zsh-style prefix search; custom zle widgets in `.zshrc`, atuin is
+  initialised with `--disable-up-arrow`), ctrl-r opens atuin's picker over
+  everything, and autosuggestions prefer commands run in the current directory.
+  Without atuin the arrows fall back to history-substring-search. Run
   `atuin import auto` once to bring in the old `~/.zsh_history`. Config in
   `.config/atuin/config.toml`.
 - Generated init scripts (zoxide, fzf, starship, atuin) are cached in `~/.cache/zsh`
-  and regenerated when the tool's binary changes; delete that dir to force it.
+  and regenerated when the tool's binary changes; delete that dir to force it
+  (atuin's is `atuin-noup.zsh`).
 - rtk (trial, pinned in the global mise config): `rtk init -g` registers a
   Claude Code PreToolUse hook that rewrites supported commands to `rtk <cmd>`
   so the agent reads compressed output. It writes `~/.claude/settings.json`
