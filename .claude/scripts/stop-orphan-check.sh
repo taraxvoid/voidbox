@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Claude Code Stop hook. Stop fires at the end of every turn, so this only acts
 # when work is at risk: the session's cwd is a non-main worktree whose HEAD has
-# commits on no remote, and `gws --here` calls it orphaned. Then it blocks the
-# stop once per worktree HEAD so Claude pushes it with a PR or linked issue, or
-# says why it should stay local. Fails open: any error or a check slower than
-# GWS_HOOK_TIMEOUT seconds (default 8) lets the stop through.
+# commits on no remote. Then it blocks the stop once per worktree HEAD:
+#   - gws calls it orphaned: push it with a PR or linked issue.
+#   - gws calls it tracked (an open PR, or a pushed issue branch): the new
+#     commits still need a push, which updates the PR. Without this, an agent
+#     commits on a PR branch and ends the turn with "I haven't pushed".
+# Staying local is only for when Tara asked for it. Fails open: any error, gws
+# reporting unknown (gh failed), or a check slower than GWS_HOOK_TIMEOUT
+# seconds (default 8) lets the stop through.
 set -o pipefail
 
 input=$(cat)
@@ -45,7 +49,14 @@ kill -- "-$killer" 2>/dev/null
 set +m
 line=$(cat "$out" 2>/dev/null)
 rm -f "$out"
-[ "$rc" = 2 ] || exit 0
-jq -cn --arg l "$line" '{decision: "block", reason: ("gws: " + $l
-  + ". Push it and open a PR, or link an issue (branch worktree-<N>-<slug>, renamed before its first push), or tell Tara why it should stay local.")}'
+local_only="Leave it unpushed only if Tara asked for that, and say so."
+if [ "$rc" = 2 ]; then
+  reason="gws: $line. Push it and open a PR, or link an issue (branch worktree-<N>-<slug>, renamed before its first push). $local_only"
+elif [ "$rc" = 0 ] && [[ $line == *": tracked"* ]]; then
+  n=$(git -C "$top" rev-list --count HEAD --not --remotes 2>/dev/null) || exit 0
+  reason="gws: $line, but $n commit(s) at HEAD are on no remote. Push them with a plain git push (an open PR picks them up); if the branch has no PR yet, open one. $local_only"
+else
+  exit 0
+fi
+jq -cn --arg r "$reason" '{decision: "block", reason: $r}'
 exit 0
