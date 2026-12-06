@@ -250,6 +250,13 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   lines, and saves the full log to `~/.cache/claude-push-checks/failed-<repo>.log`.
   Override with `CLAUDE_ALLOW_PUSH_HOOKS=1` (the dispatcher runs the repo's hook,
   unsandboxed).
+- Claude's git reaches GitHub over HTTPS: the fragment's `gitConfig` also sets
+  `url.https://github.com/.insteadOf git@github.com:`, so `git@github.com:`
+  remotes authenticate through the `gh auth git-credential` helper in
+  `.gitconfig`. SSH depends on the agent holding a key, which only happens after
+  your own first ssh of the session, and an agent can't answer a passphrase or
+  security-key prompt, so a push would fail and stop the session. Your own
+  shells keep SSH; remotes are not changed.
 - `git-remote-guard.sh` (PreToolUse on `git push|fetch|ls-remote`) blocks the call
   unless git would read its config only from the expected files. The sandbox
   protects `.git/config` and `.git/hooks`, but a worktree's `.git` file and its

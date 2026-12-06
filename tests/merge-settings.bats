@@ -114,14 +114,24 @@ setup() {
   echo '{"env":{"GIT_CONFIG_COUNT":"1","GIT_CONFIG_KEY_0":"commit.gpgsign","GIT_CONFIG_VALUE_0":"false","FOO":"bar"}}' >"$s"
   merge-settings.sh "$frag" "$s"
   merge-settings.sh "$frag" "$s"
-  [ "$(jq -c '.env' "$s")" = '{"GIT_CONFIG_COUNT":"2","GIT_CONFIG_KEY_0":"commit.gpgsign","GIT_CONFIG_VALUE_0":"false","FOO":"bar","GIT_CONFIG_KEY_1":"core.hooksPath","GIT_CONFIG_VALUE_1":"~/.dotfiles/.claude/git-hooks"}' ]
+  [ "$(jq -c '.env' "$s")" = '{"GIT_CONFIG_COUNT":"3","GIT_CONFIG_KEY_0":"commit.gpgsign","GIT_CONFIG_VALUE_0":"false","FOO":"bar","GIT_CONFIG_KEY_1":"core.hooksPath","GIT_CONFIG_VALUE_1":"~/.dotfiles/.claude/git-hooks","GIT_CONFIG_KEY_2":"url.https://github.com/.insteadOf","GIT_CONFIG_VALUE_2":"git@github.com:"}' ]
   # a fresh file, and a key already there takes the fragment value
   echo '{"env":{"GIT_CONFIG_COUNT":"1","GIT_CONFIG_KEY_0":"core.hooksPath","GIT_CONFIG_VALUE_0":"/old"}}' >"$s"
   merge-settings.sh "$frag" "$s"
-  [ "$(jq -r '.env.GIT_CONFIG_COUNT + " " + .env.GIT_CONFIG_VALUE_0' "$s")" = "1 ~/.dotfiles/.claude/git-hooks" ]
+  [ "$(jq -r '.env.GIT_CONFIG_COUNT + " " + .env.GIT_CONFIG_VALUE_0' "$s")" = "2 ~/.dotfiles/.claude/git-hooks" ]
   echo '{}' >"$s"
   merge-settings.sh "$frag" "$s"
-  [ "$(jq -r '.env.GIT_CONFIG_COUNT + " " + .env.GIT_CONFIG_KEY_0' "$s")" = "1 core.hooksPath" ]
+  [ "$(jq -r '.env.GIT_CONFIG_COUNT + " " + .env.GIT_CONFIG_KEY_0' "$s")" = "2 core.hooksPath" ]
+}
+
+@test "Claude's git reaches github.com over HTTPS (gh credential helper), not SSH" {
+  echo '{}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  # export the merged GIT_CONFIG_* env the way Claude Code would
+  while IFS='=' read -r k v; do export "$k=$v"; done < <(jq -r '.env | to_entries[] | select(.key | startswith("GIT_CONFIG_")) | "\(.key)=\(.value)"' "$s")
+  [ "$(git ls-remote --get-url git@github.com:taraxvoid/voidbox.git)" = https://github.com/taraxvoid/voidbox.git ]
+  # other hosts keep their URL
+  [ "$(git ls-remote --get-url git@gitlab.com:a/b.git)" = git@gitlab.com:a/b.git ]
 }
 
 @test "turns on trustd access when the fragment asks" {
