@@ -185,7 +185,10 @@ if (( $+commands[atuin] )); then
       _atuin_prefix=$BUFFER _atuin_idx=0
       out=$(atuin search --cmd-only --print0 --limit 200 --search-mode prefix \
         --filter-mode directory -- "$BUFFER" 2>/dev/null)
-      _atuin_hits=(${(u)${(0)out}:#})
+      # atuin prints oldest first. Reverse so the first press is the newest, and
+      # do it before (u) so a repeated command keeps its newest position.
+      local -a hits=(${(0)out})
+      _atuin_hits=(${(u)${(Oa)hits}:#})
     fi
     if [[ $dir == up ]]; then
       (( _atuin_idx < $#_atuin_hits )) || { zle beep; return }

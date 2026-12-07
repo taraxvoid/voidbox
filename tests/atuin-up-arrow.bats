@@ -4,11 +4,12 @@
 setup() {
   zshrc=$BATS_TEST_DIRNAME/../.zshrc
   mkdir -p "$BATS_TEST_TMPDIR/bin"
-  # prints three matches NUL-separated (one duplicate, one multi-word) and logs its args
+  # prints matches NUL-separated, oldest first like atuin (one duplicate, one
+  # multi-word), and logs its args
   cat >"$BATS_TEST_TMPDIR/bin/atuin" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >>"$ATUIN_LOG"
-printf 'git status\0git stash\0git status\0git stash list\0'
+printf 'git stash list\0git status\0git stash\0git status\0'
 SH
   chmod +x "$BATS_TEST_TMPDIR/bin/atuin"
   export ATUIN_LOG=$BATS_TEST_TMPDIR/atuin.log
