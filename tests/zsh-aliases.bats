@@ -66,6 +66,26 @@ z() {
   [[ "$output" == *"checked out 5"* ]]
 }
 
+@test "every entry in the gps action menu runs something" {
+  run zsh -fc '
+    source "$0"
+    menu=$1
+    fzf() { cat >$menu; print -r -- $pick }
+    for f in gh _gh_paged gpt grf _gh_pr_checkout gpqs gpdq _gh_pr_automerge _gh_pr_rerun; do
+      functions[$f]="print ran"
+    done
+    _page() { cat }
+    read() { return 0 }
+    pick= && _gh_pr_act 5
+    for pick in ${(f)"$(<$menu)"}; do
+      [[ $(_gh_pr_act 5) == *ran* ]] || { print "dead entry: $pick"; rc=1 }
+    done
+    exit ${rc:-0}' "$BATS_TEST_DIRNAME/../.zsh_aliases" "$BATS_TEST_TMPDIR/menu"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ -s "$BATS_TEST_TMPDIR/menu" ]
+}
+
 @test "bare gpo checks out the PR picked in the gps picker, no action menu" {
   GIT_TOP=$HOME/projects/untrusted/app run z '_gh_pr_pick() { print -u2 "prompt: $1"; print 5 }; _gh_pr_act() { print menu }; gpo'
   [[ "$output" == *"prompt: PR checkout> "* ]]
