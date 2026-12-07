@@ -431,16 +431,20 @@ alias gma="git merge --abort"
 # merges unattended: it stops at the first PR that fails (conflict, failing
 # required checks, ...) and leaves the rest untouched. Without it, a failed or
 # declined PR does not stop the rest. Either way gpm then exits 1.
-#: gpm [pr...] [-y|--confirm] [--no-auto] [merge flags] -- squash-merge PRs (A-B is a range; bare, this branch's PR, else pick, tab for several); auto-merge when the repo allows it, else confirms; -y skips confirms and stops at the first failure
+# Once a PR has merged now (not just auto-merge enabled), each later PR that is
+# BEHIND gets `gh pr update-branch` first; --no-update skips that. A branch that
+# will not update (conflicts) counts as a failure like a failed merge.
+#: gpm [pr...] [-y|--confirm] [--no-auto] [--no-update] [merge flags] -- squash-merge PRs in order (A-B is a range; bare, this branch's PR, else pick, tab for several); auto-merge when the repo allows it, else confirms; updates later BEHIND PRs after a merge; -y skips confirms and stops at the first failure
 unalias gpm 2>/dev/null
 gpm() {
-  local target label a repo REPLY skip=0 auto=1 rc=0
+  local target label a repo REPLY st skip=0 auto=1 upd=1 merged=0 rc=0
   local -a args prs
-  local -i i n
+  local -i i n t
   for a in "$@"; do
     case $a in
       -y|--yes|--confirm) skip=1 ;;
       --no-auto) auto=0 ;;
+      --no-update) upd=0 ;;
       --auto) skip=1; auto=0; args+=("$a") ;;
       --admin) auto=0; args+=("$a") ;;
       *) args+=("$a") ;;
@@ -476,6 +480,19 @@ gpm() {
   fi
   for target in $prs; do
     [[ $target == <-> ]] && label="#$target" || label=$target
+    if (( merged && upd )); then
+      # an earlier PR merged just now: bring this one up to date with the base
+      # (GitHub reports UNKNOWN for a moment while it recomputes)
+      for (( t = 0; t < 4; t++ )); do
+        st=$(gh pr view $target ${repo:+-R $repo} --json mergeStateStatus -q .mergeStateStatus 2>/dev/null)
+        [[ $st == UNKNOWN ]] || break
+        sleep 2
+      done
+      if [[ $st == BEHIND ]]; then
+        print -u2 -- "Updating $label with its base branch"
+        gh pr update-branch $target ${repo:+-R $repo} || { rc=1; (( skip )) && break; continue }
+      fi
+    fi
     if (( auto )) && _gh_pr_auto_ok $target $repo; then
       if (( _gh_pr_queue )); then
         print -u2 -- "Adding $label to the merge queue (merge state $REPLY)"
@@ -488,7 +505,7 @@ gpm() {
     if (( ! skip )); then
       _confirm "Squash-merge $label${args:+ (${args[*]})}?" || { rc=1; continue }
     fi
-    gh pr merge $target --squash "${args[@]}" || { rc=1; (( skip )) && break }
+    gh pr merge $target --squash "${args[@]}" && merged=1 || { rc=1; (( skip )) && break }
   done
   return $rc
 }
