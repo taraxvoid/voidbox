@@ -356,17 +356,20 @@ gpt() {
 unalias gpl 2>/dev/null
 gpl() { gps -l "$@"; }
 
-# _gh_pr_rerun_failed <pr>: rerun the failed jobs of every failed run on the PR's head commit
-_gh_pr_rerun_failed() {
+# _gh_pr_rerun <pr> <failure|completed>: rerun runs on the PR's head commit.
+# failure: the failed jobs of failed runs; completed: every job of every finished run.
+_gh_pr_rerun() {
   local sha ids id
+  local -a only
+  [[ $2 == failure ]] && only=(--failed)
   sha=$(gh pr view "$1" --json headRefOid -q .headRefOid) || return 1
-  ids=$(gh run list --commit "$sha" --status failure --json databaseId -q '.[].databaseId') || return 1
+  ids=$(gh run list --commit "$sha" --status "$2" --json databaseId -q '.[].databaseId') || return 1
   if [[ -z "$ids" ]]; then
-    print -u2 -- "no failed runs on #$1 (${sha[1,7]})"
+    print -u2 -- "no $2 runs on #$1 (${sha[1,7]})"
     return 1
   fi
   for id in ${(f)ids}; do
-    gh run rerun --failed "$id"
+    gh run rerun $only "$id"
   done
 }
 
@@ -386,25 +389,26 @@ _gh_pr_automerge() {
 # Action menu for one PR number (called by gps). Merge, auto-merge and close ask first.
 _gh_pr_act() {
   local n=$1 action
-  action=$(printf '%s\n' approve "automerge (squash)" browser "checkout (cd worktree)" checks close comment \
-    "dequeue (disable auto-merge)" diff logs "queue status" "merge (commit)" "merge (squash)" ready review "rerun all failed" threads "update (base)" view watch \
+  action=$(printf '%s\n' automerge browser "cd/checkout" "CI checks" close comment \
+    dequeue diff logs "queue status" "merge (commit)" "merge (squash)" ready review "rerun all" "rerun failed" "review (approve)" threads "update (base)" view watch \
     | fzf --prompt="#$n> " --height=~40%) || return 1
   case $action in
     view) _gh_paged pr view $n ;;
     diff) gh pr diff --color=always $n | _page ;;
-    checks) _gh_paged pr checks $n ;;
+    "CI checks") _gh_paged pr checks $n ;;
     threads) gpt $n ;;
     "logs") grf $n ;;
-    "checkout (cd worktree)") _gh_pr_checkout $n ;;
+    "cd/checkout") _gh_pr_checkout $n ;;
     "merge (squash)") read -q "?Squash-merge #$n? [y/N] " && { echo; gh pr merge $n --squash } ;;
     "merge (commit)") read -q "?Merge #$n with a merge commit? [y/N] " && { echo; gh pr merge $n --merge } ;;
-    "automerge (squash)") read -q "?Enable auto-merge for #$n and delete the branch after? [y/N] " && { echo; _gh_pr_automerge $n } ;;
+    automerge) read -q "?Enable auto-merge for #$n and delete the branch after? [y/N] " && { echo; _gh_pr_automerge $n } ;;
     "queue status") gpqs $n ;;
-    "dequeue (disable auto-merge)") read -q "?Take #$n out of the merge queue / disable auto-merge? [y/N] " && { echo; gpdq $n } ;;
-    approve) gh pr review $n --approve ;;
+    dequeue) read -q "?Take #$n out of the merge queue / disable auto-merge? [y/N] " && { echo; gpdq $n } ;;
+    "review (approve)") gh pr review $n --approve ;;
     review) gh pr review $n ;;
     comment) gh pr comment $n ;;
-    "rerun all failed") _gh_pr_rerun_failed $n ;;
+    "rerun all") _gh_pr_rerun $n completed ;;
+    "rerun failed") _gh_pr_rerun $n failure ;;
     "update (base)") gh pr update-branch $n ;;
     watch) gh pr checks $n --watch ;;
     ready) gh pr ready $n ;;
