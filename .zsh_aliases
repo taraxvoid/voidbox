@@ -700,21 +700,26 @@ _gh_pr_run_id() {
   gh run list --branch "$branch" "${filter[@]}" --limit 1 --json databaseId -q '.[0].databaseId'
 }
 
-# Watch a job by id, or bare, this branch's latest run (`gpw` is the one that
-# takes a PR). `gh run watch` only takes a run id, so a job still going watches
-# the run it belongs to. It prints a one-liner for finished runs, so those show
-# the annotated summary instead (catches things like workflow-syntax failures
-# that never produced jobs).
-#: grw [job-id] -- watch the job's (or this branch's latest) run until it finishes (summary if it already has)
+# Watch a run or job by id, or bare, this branch's latest run (`gpw` is the one
+# that takes a PR). The two id kinds look alike, so try it as a job first. `gh
+# run watch` only takes a run id, so a job still going watches the run it belongs
+# to. It prints a one-liner for finished runs, so those show the annotated
+# summary instead (catches things like workflow-syntax failures that never
+# produced jobs).
+#: grw [run-id|job-id] -- watch that run or job's (or this branch's latest) run until it finishes (summary if it has)
 unalias grw gjw 2>/dev/null
 grw() {
-  local job="${1:-}" info run_id run_status
+  local id="${1:-}" info run_id run_status
   local -a view
-  if [[ -n $job ]]; then
-    [[ $job == <-> ]] || { print -u2 -- "usage: grw [job-id]"; return 1 }
-    info=$(gh api "repos/{owner}/{repo}/actions/jobs/$job" --jq '"\(.run_id) \(.status)"') || return 1
-    run_id=${info% *} run_status=${info#* }
-    view=(--job "$job")
+  if [[ -n $id ]]; then
+    [[ $id == <-> ]] || { print -u2 -- "usage: grw [run-id|job-id]"; return 1 }
+    if info=$(gh api "repos/{owner}/{repo}/actions/jobs/$id" --jq '"\(.run_id) \(.status)"' 2>/dev/null); then
+      run_id=${info% *} run_status=${info#* }
+      view=(--job "$id")
+    else
+      run_id=$id view=("$id")
+      run_status=$(gh run view "$id" --json status -q .status) || return 1
+    fi
   else
     run_id=$(_gh_pr_run_id) || return 1
     if [[ -z "$run_id" ]]; then
