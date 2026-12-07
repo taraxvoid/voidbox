@@ -700,23 +700,32 @@ _gh_pr_run_id() {
   gh run list --branch "$branch" "${filter[@]}" --limit 1 --json databaseId -q '.[0].databaseId'
 }
 
-# Stream live job output for a PR's most recent run (current branch, or pass
-# a PR number/branch). Unlike `gpw` (which polls check *status*), this tails
-# the actual log via `gh run watch`. If the run already finished, `gh run
-# watch` just prints a one-liner, so fall back to the full annotated summary
-# (catches things like workflow-syntax failures that never produced jobs).
-#: grw [pr] -- stream the live log of the PR's (or this branch's) latest run (summary if it finished)
+# Watch a job by id, or bare, this branch's latest run (`gpw` is the one that
+# takes a PR). `gh run watch` only takes a run id, so a job still going watches
+# the run it belongs to. It prints a one-liner for finished runs, so those show
+# the annotated summary instead (catches things like workflow-syntax failures
+# that never produced jobs).
+#: grw [job-id] -- watch the job's (or this branch's latest) run until it finishes (summary if it already has)
 unalias grw gjw 2>/dev/null
 grw() {
-  local ref="${1:-}" run_id run_status
-  run_id=$(_gh_pr_run_id "$ref") || return 1
-  if [[ -z "$run_id" ]]; then
-    echo "no runs found for branch ${ref:-$(git branch --show-current)}" >&2
-    return 1
+  local job="${1:-}" info run_id run_status
+  local -a view
+  if [[ -n $job ]]; then
+    [[ $job == <-> ]] || { print -u2 -- "usage: grw [job-id]"; return 1 }
+    info=$(gh api "repos/{owner}/{repo}/actions/jobs/$job" --jq '"\(.run_id) \(.status)"') || return 1
+    run_id=${info% *} run_status=${info#* }
+    view=(--job "$job")
+  else
+    run_id=$(_gh_pr_run_id) || return 1
+    if [[ -z "$run_id" ]]; then
+      echo "no runs found for branch $(git branch --show-current)" >&2
+      return 1
+    fi
+    run_status=$(gh run view "$run_id" --json status -q .status)
+    view=("$run_id")
   fi
-  run_status=$(gh run view "$run_id" --json status -q .status)
   if [[ "$run_status" == "completed" ]]; then
-    _gh_paged run view "$run_id"
+    _gh_paged run view "${view[@]}"
   else
     gh run watch "$run_id" --exit-status
   fi
