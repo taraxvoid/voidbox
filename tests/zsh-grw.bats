@@ -44,6 +44,32 @@ zc() {
 @test "grw rejects a non-numeric argument without calling gh" {
   run zc 'grw my-branch'
   [ "$status" -eq 1 ]
-  [[ $output == *"usage: grw [run-id|job-id]"* ]]
+  [[ $output == *"not a run or job id: my-branch"* ]]
   [ ! -s "$HOME/gh-calls" ]
+}
+
+@test "grf, grv, grl and grb act on a job id" {
+  local cmd want
+  for cmd in "grf: --log-failed" "grv: --log" "grl:" "grb: --web"; do
+    want=${cmd#*:}
+    JOB_STATUS=completed run zc "_page() { cat }; ${cmd%:*} 123"
+    [ "$status" -eq 0 ]
+    grep -qx -- "gh run view --job 123$want" "$HOME/gh-calls"
+  done
+}
+
+@test "grs lists a run's jobs, or only the job given" {
+  NOT_A_JOB=1 run zc 'grs 55'
+  [ "$status" -eq 0 ]
+  grep -q -- '^gh run view 55 --json jobs' "$HOME/gh-calls"
+  run grep -c 'select' "$HOME/gh-calls"
+  [ "$output" = 0 ]
+  JOB_STATUS=completed run zc 'grs 123'
+  grep -q -- 'select(.databaseId == 123)' "$HOME/gh-calls"
+}
+
+@test "the gps menu logs entry turns a PR into its latest failed run" {
+  run zc '_gh_pr_run_id() { print -r -- "$*" >"$HOME/asked"; print 55 }; grf() { print "grf $1" }; _gh_pr_logs 7'
+  [ "$output" = "grf 55" ]
+  [ "$(cat "$HOME/asked")" = "7 failure" ]
 }
