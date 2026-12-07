@@ -1862,12 +1862,12 @@ gwr() {
 
 # fzf pickers: these run their usual command when given args and fall back to an
 # fzf picker when called bare (like gwo and gwr). `gh issue` needs a number, so
-# bare giv/giw/gie/gix/gic use the current worktree-<N>-<slug> branch's issue
+# bare giv/gib/gie/gix/gic use the current worktree-<N>-<slug> branch's issue
 # N, else (or with -p/--pick) pick an open issue first. gix (close) always asks
 # first, even with an explicit number, unless given -y/--yes. gh already prompts on
 # its own for `gh run view/cancel/download/rerun` and `gh workflow run`.
 # (gid, `gh issue develop`, is gone: gwc starts an issue in a worktree instead.)
-unalias giv giw gie gix gic gicm gid gco 2>/dev/null
+unalias giv giw gib gie gix gic gicm gid gco 2>/dev/null
 _gi() { # _gi "<gh issue subcommand + flags>" [args...]
   local sub=$1 n; shift
   if [[ ${1:-} == (-p|--pick) ]]; then
@@ -1885,8 +1885,8 @@ _gi() { # _gi "<gh issue subcommand + flags>" [args...]
 }
 #: giv [issue] -- view an issue; bare, this branch's issue, else pick one
 giv() { _gi view "$@" }
-#: giw [issue] -- open an issue in the browser; bare, this branch's issue, else pick one
-giw() { _gi "view --web" "$@" }
+#: gib [issue] -- open an issue in the browser; bare, this branch's issue, else pick one
+gib() { _gi "view --web" "$@" }
 #: gie [issue] -- edit an issue; bare, this branch's issue, else pick one
 gie() { _gi edit "$@" }
 #: gix [issue] -- close an issue (always confirms, -y skips); bare, this branch's issue, else pick, tab for several

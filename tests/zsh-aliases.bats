@@ -520,6 +520,12 @@ zm() {
   [[ "$output" == *picker* ]]
 }
 
+@test "gib opens a given issue or this branch's in the browser" {
+  run zb 'gib 7; gib; cat "$HOME/gh-calls"'
+  [[ "$output" == *"gh issue view --web 7"* ]]
+  [[ "$output" == *"gh issue view --web 12"* ]]
+}
+
 @test "gix always asks before closing (branch issue or a number), -y skips it" {
   run zb 'gix </dev/null'
   [ "$status" -eq 1 ]
