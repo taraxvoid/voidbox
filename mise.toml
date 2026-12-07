@@ -1,6 +1,7 @@
-# Repo dev tools. CI installs these same versions through jdx/mise-action. They
-# come from the aqua backend, which checks each release's checksum and GitHub
-# attestation; Renovate bumps them after a 3-day minimum age.
+# Repo dev tools. CI installs these same versions through jdx/mise-action.
+# mise's registry picks each backend (aqua, or packslip for signed releases),
+# which verifies whatever the release publishes; for some tools that is nothing.
+# Renovate bumps them after a 3-day minimum age.
 [tools]
 jactionlint = "2.7.0"
 bats = "1.13.0"
@@ -9,7 +10,7 @@ gitleaks = "8.30.1"
 lefthook = "2.1.17"
 sd = "1.1.0" # fdsd test
 shellcheck = "0.11.0"
-"aqua:crate-ci/typos" = "1.51.1"
+typos = "1.51.1"
 zizmor = "1.30.1"
 
 [tasks.lint]
