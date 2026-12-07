@@ -699,6 +699,25 @@ JSON
   done
 }
 
+@test "gpm updates a later BEHIND PR after an earlier one merged now; --no-update skips it" {
+  run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"
+      [[ $* == *mergeStateStatus\ -q* ]] && print BEHIND; return 0 }
+    gpm -y --no-auto 3 4; cat "$HOME/gh-calls"'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gh pr merge 3 --squash"*"gh pr update-branch 4"*"gh pr merge 4 --squash"* ]]
+  [[ "$output" != *"update-branch 3"* ]]
+  run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"
+      [[ $* == *mergeStateStatus\ -q* ]] && print BEHIND; return 0 }
+    gpm -y --no-auto --no-update 3 4; cat "$HOME/gh-calls"'
+  [[ "$output" != *"update-branch"* ]]
+  # an update that fails (conflicts) stops an unattended run before the merge
+  run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"
+      [[ $* == *mergeStateStatus\ -q* ]] && print BEHIND
+      [[ $* != "pr update-branch"* ]] }
+    gpm -y --no-auto 3 4 5; print rc=$?; cat "$HOME/gh-calls"'
+  [[ "$output" == *"rc=1"*"update-branch 4"* && "$output" != *"pr merge 4"* && "$output" != *"pr merge 5"* ]]
+}
+
 # zc <code>: run code with gh (calls to $HOME/gh-calls) and claude (prints its
 # args) stubbed; you are "me", the branch is $BRANCH, this branch's PR is $PR.
 zc() {
