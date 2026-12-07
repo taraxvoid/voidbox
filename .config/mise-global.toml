@@ -6,8 +6,11 @@ aube = "2.11.3"
 difftastic = "0.72.0"
 gh = "2.106.0"
 usage = "6.12.1" # mise's completions call it at tab time
-# CLI tools. Debian's apt versions are years old, so mise (aqua backend: checksum and
-# attestation verified GitHub releases) provides them. uv and bun are deliberately
+# CLI tools. Debian's apt versions are years old, so mise provides them. Use the
+# bare registry name: mise picks the backend (aqua, or packslip for signed releases)
+# and verifies whatever the release publishes, which for some tools is nothing. An
+# explicit aqua: prefix is only for neovim (the registry prefers vfox, which skips
+# the checksum) and tools missing from the registry. uv and bun are deliberately
 # absent: they come from their vendor installers (install.sh), and a mise copy would
 # shadow them silently in projects that don't pin a version.
 "aqua:neovim/neovim" = "0.12.7"
@@ -21,12 +24,12 @@ fd = "10.5.2"
 sd = "1.1.0" # used by fdsd in .zsh_aliases
 bat = "0.26.1" # aliased to cat in .zsh_aliases
 starship = "1.26.0"
-"aqua:dandavison/delta" = "0.22.0" # git pager (.gitconfig falls back to less without it)
+delta = "0.22.0" # git pager (.gitconfig falls back to less without it)
 "aqua:arxanas/git-branchless" = "0.11.1" # stacked commits: git sl/smartlog/restack/submit; init per repo
-"aqua:rtk-ai/rtk" = "1.2.1" # trial: compresses CLI output for agents; activate with `rtk init -g`
+rtk = "1.2.1" # trial: compresses CLI output for agents; activate with `rtk init -g`
 shellcheck = "0.11.0"
 "npm:@anthropic-ai/sandbox-runtime" = "0.0.83" # srt: the sbx backend where bwrap is absent (macOS)
-"aqua:atuinsh/atuin" = "18.25.1" # shell history in sqlite with cwd, up-arrow per directory; config in .config/atuin
+atuin = "18.25.1" # shell history in sqlite with cwd, up-arrow per directory; config in .config/atuin
 herdr = "0.9.5"
 lazygit = "0.66.3"
 yazi = "26.9.1" # file manager, config in .config/yazi
