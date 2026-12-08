@@ -397,7 +397,7 @@ _gh_pr_act() {
     diff) gh pr diff --color=always $n | _page ;;
     "CI checks") _gh_paged pr checks $n ;;
     threads) gpt $n ;;
-    "logs") grf $n ;;
+    "logs") _gh_pr_logs $n ;;
     "cd/checkout") _gh_pr_checkout $n ;;
     "merge (squash)") read -q "?Squash-merge #$n? [y/N] " && { echo; gh pr merge $n --squash } ;;
     "merge (commit)") read -q "?Merge #$n with a merge commit? [y/N] " && { echo; gh pr merge $n --merge } ;;
@@ -681,7 +681,8 @@ alias gfm="git fetch --all && git merge origin/main"
 #: gfn -- fetch all remotes, merge origin/next
 alias gfn="git fetch --all && git merge origin/next"
 
-# Runs (gr*) act on a PR's branch: pass a PR number/URL, or none for this branch.
+# Runs (gr*) take a run or job id, or none for this branch (`gp*` are the ones
+# that take a PR). The gps menu still starts from a PR, via _gh_pr_logs.
 # _gh_pr_branch [pr]: that branch's name.
 _gh_pr_branch() {
   if [[ -n ${1:-} ]]; then
@@ -700,80 +701,126 @@ _gh_pr_run_id() {
   gh run list --branch "$branch" "${filter[@]}" --limit 1 --json databaseId -q '.[0].databaseId'
 }
 
-# Stream live job output for a PR's most recent run (current branch, or pass
-# a PR number/branch). Unlike `gpw` (which polls check *status*), this tails
-# the actual log via `gh run watch`. If the run already finished, `gh run
-# watch` just prints a one-liner, so fall back to the full annotated summary
-# (catches things like workflow-syntax failures that never produced jobs).
-#: grw [pr] -- stream the live log of the PR's (or this branch's) latest run (summary if it finished)
+# The gps menu's "logs": failed-step logs of a PR's latest failed run.
+_gh_pr_logs() {
+  local id
+  id=$(_gh_pr_run_id "$1" failure) || return 1
+  [[ -n $id ]] || { print -u2 -- "no failed runs found for #$1"; return 1 }
+  grf "$id"
+}
+
+# _gh_run_arg <id>: resolve a run or job id. The two look alike, so try it as a
+# job first. Sets the caller's run_id, run_status and view (`gh run view` args).
+_gh_run_arg() {
+  local info
+  [[ $1 == <-> ]] || { print -u2 -- "not a run or job id: $1"; return 1 }
+  if info=$(gh api "repos/{owner}/{repo}/actions/jobs/$1" --jq '"\(.run_id) \(.status)"' 2>/dev/null); then
+    run_id=${info% *} run_status=${info#* } view=(--job "$1")
+  else
+    run_id=$1 view=("$1")
+    run_status=$(gh run view "$1" --json status -q .status) || return 1
+  fi
+}
+
+# Watch a run until it finishes. `gh run watch` only takes a run id, so a job
+# still going watches the run it belongs to. It prints a one-liner for finished
+# runs, so those show the annotated summary instead (catches things like
+# workflow-syntax failures that never produced jobs).
+#: grw [id] -- watch a run or job id's (or this branch's latest) run until it finishes (summary if it has)
 unalias grw gjw 2>/dev/null
 grw() {
-  local ref="${1:-}" run_id run_status
-  run_id=$(_gh_pr_run_id "$ref") || return 1
-  if [[ -z "$run_id" ]]; then
-    echo "no runs found for branch ${ref:-$(git branch --show-current)}" >&2
-    return 1
+  local run_id run_status
+  local -a view
+  if [[ -n ${1:-} ]]; then
+    _gh_run_arg "$1" || return 1
+  else
+    run_id=$(_gh_pr_run_id) || return 1
+    if [[ -z "$run_id" ]]; then
+      echo "no runs found for branch $(git branch --show-current)" >&2
+      return 1
+    fi
+    run_status=$(gh run view "$run_id" --json status -q .status)
+    view=("$run_id")
   fi
-  run_status=$(gh run view "$run_id" --json status -q .status)
   if [[ "$run_status" == "completed" ]]; then
-    _gh_paged run view "$run_id"
+    _gh_paged run view "${view[@]}"
   else
     gh run watch "$run_id" --exit-status
   fi
 }
 
-# Jump straight to the failed-step logs for a PR's most recent run (current
-# branch, or pass a PR number/branch) - no manual `gh run list` + id lookup.
-# Falls back to the annotated run summary when there's no log to fetch (e.g.
-# the run succeeded, so --log-failed has nothing to print, or it failed
-# before any job ran, like a workflow-syntax error).
-#: grf [pr] -- failed-step logs of the PR's (or this branch's) latest failed run
-unalias grf gjf 2>/dev/null
-grf() {
-  local ref="${1:-}" run_id
-  run_id=$(_gh_pr_run_id "$ref" failure) || return 1
-  if [[ -z "$run_id" ]]; then
-    echo "no failed runs found for branch ${ref:-$(git branch --show-current)}" >&2
-    return 1
-  fi
-  local out
-  out=$(gh run view "$run_id" --log-failed 2>/dev/null)
-  if [[ -n "$out" ]]; then
-    print -r -- "$out" | _page
-  else
-    _gh_paged run view "$run_id"
-  fi
+# _gh_run_log <--log|--log-failed> <view args>: page that log, or the annotated
+# run summary when there is none (e.g. nothing failed, or it failed before any
+# job ran, like a workflow-syntax error).
+_gh_run_log() {
+  local flag=$1 out
+  shift
+  out=$(gh run view "$@" "$flag" 2>/dev/null)
+  if [[ -n "$out" ]]; then print -r -- "$out" | _page; else _gh_paged run view "$@"; fi
 }
 
-#: grv [pr] -- full log of every job in the PR's (or this branch's) latest run (summary when it has no logs)
+#: grf [id] -- failed-step logs of a run or job id (or this branch's latest failed run)
+unalias grf gjf 2>/dev/null
+grf() {
+  local run_id run_status
+  local -a view
+  if [[ -n ${1:-} ]]; then
+    _gh_run_arg "$1" || return 1
+  else
+    run_id=$(_gh_pr_run_id "" failure) || return 1
+    if [[ -z "$run_id" ]]; then
+      echo "no failed runs found for branch $(git branch --show-current)" >&2
+      return 1
+    fi
+    view=("$run_id")
+  fi
+  _gh_run_log --log-failed "${view[@]}"
+}
+
+#: grv [id] -- full log of a run or job id (or of every job in this branch's latest run)
 unalias grv gjv gjr 2>/dev/null
 grv() {
-  local ref="${1:-}" run_id out
-  run_id=$(_gh_pr_run_id "$ref") || return 1
-  if [[ -z "$run_id" ]]; then
-    echo "no runs found for branch ${ref:-$(git branch --show-current)}" >&2
-    return 1
+  local run_id run_status
+  local -a view
+  if [[ -n ${1:-} ]]; then
+    _gh_run_arg "$1" || return 1
+  else
+    run_id=$(_gh_pr_run_id) || return 1
+    if [[ -z "$run_id" ]]; then
+      echo "no runs found for branch $(git branch --show-current)" >&2
+      return 1
+    fi
+    view=("$run_id")
   fi
-  out=$(gh run view "$run_id" --log 2>/dev/null)
-  if [[ -n "$out" ]]; then print -r -- "$out" | _page; else _gh_paged run view "$run_id"; fi
+  _gh_run_log --log "${view[@]}"
 }
-#: grl [pr] [list args] -- workflow runs of the PR's (or this branch's) branch (paged)
+#: grl [id] [args] -- this branch's workflow runs, or a run or job id's summary (paged)
 unalias grl gjl 2>/dev/null
 grl() {
-  local ref="" branch
-  if [[ ${1:-} == (<->|\#<->|http(|s)://*) ]]; then ref=$1; shift; fi
-  branch=$(_gh_pr_branch "$ref") || return 1
+  local run_id run_status branch
+  local -a view
+  if [[ ${1:-} == <-> ]]; then
+    _gh_run_arg "$1" || return 1
+    shift
+    _gh_paged run view "${view[@]}" "$@"
+    return
+  fi
+  branch=$(git branch --show-current) || return 1
   if [[ -n $branch ]]; then _gh_paged run list --branch "$branch" "$@"; else _gh_paged run list "$@"; fi
 }
 # grb: pick one of the runs grl lists (newest first, so enter opens the latest)
 # and open it in the browser. No terminal or no fzf: open the latest run.
-#: grb [pr] [list args] -- open a run of the PR's (or this branch's) branch in the browser; pick it on a terminal, else the latest
+#: grb [id | list args] -- open a run or job id in the browser, or one of this branch's runs (pick on a terminal, else latest)
 unalias grb 2>/dev/null
 grb() {
-  local ref="" branch rows pick id
-  local -a filter
-  if [[ ${1:-} == (<->|\#<->|http(|s)://*) ]]; then ref=$1; shift; fi
-  branch=$(_gh_pr_branch "$ref") || return 1
+  local run_id run_status branch rows pick id
+  local -a view filter
+  if [[ ${1:-} == <-> ]]; then
+    _gh_run_arg "$1" || return 1
+    gh run view "${view[@]}" --web
+    return
+  fi
+  branch=$(git branch --show-current) || return 1
   [[ -n $branch ]] && filter=(--branch "$branch")
   if [[ ! -t 1 ]] || (( ! $+commands[fzf] )); then
     id=$(gh run list "${filter[@]}" "$@" --limit 1 --json databaseId -q '.[0].databaseId') || return 1
@@ -792,16 +839,21 @@ grb() {
   [[ -n $id ]] || { print -u2 -- "no runs found${branch:+ for branch $branch}"; return 1 }
   gh run view "$id" --web
 }
-#: grs [pr] -- short status of the last 5 runs on the PR (or this branch)
+#: grs [id] -- short status of this branch's last 5 runs, or of the jobs in a run or job id
 unalias grs 2>/dev/null
 grs() {
-  local ref="${1:-}"
-  if [[ -n "$ref" ]]; then
-    ref=$(gh pr view "$ref" --json headRefName -q .headRefName) || return 1
-  else
-    ref=$(git branch --show-current)
+  local run_id run_status branch only
+  local -a view
+  if [[ -n ${1:-} ]]; then
+    _gh_run_arg "$1" || return 1
+    [[ $view[1] == --job ]] && only="| select(.databaseId == $1)"
+    gh run view "$run_id" --json jobs \
+      -q ".jobs[] $only | [(if .status == \"completed\" then .conclusion else .status end), .name, .databaseId] | @tsv" \
+      | column -t -s $'\t'
+    return
   fi
-  gh run list --branch "$ref" --limit 5 --json status,conclusion,workflowName,event,createdAt \
+  branch=$(git branch --show-current)
+  gh run list --branch "$branch" --limit 5 --json status,conclusion,workflowName,event,createdAt \
     -q '.[] | [(if .status == "completed" then .conclusion else .status end), .workflowName, .event, .createdAt] | @tsv' \
     | column -t -s $'\t'
 }

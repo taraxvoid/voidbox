@@ -71,7 +71,7 @@ z() {
     source "$0"
     menu=$1
     fzf() { cat >$menu; print -r -- $pick }
-    for f in gh _gh_paged gpt grf _gh_pr_checkout gpqs gpdq _gh_pr_automerge _gh_pr_rerun; do
+    for f in gh _gh_paged gpt _gh_pr_logs _gh_pr_checkout gpqs gpdq _gh_pr_automerge _gh_pr_rerun; do
       functions[$f]="print ran"
     done
     _page() { cat }
@@ -924,10 +924,10 @@ gr() {
   grep -qx -- 'gh run view 77 --web' "$HOME/gh-calls"
 }
 
-@test "grb takes a PR number and passes list args through" {
-  RUN_ID=5 run gr 'grb 42 --workflow ci.yml | cat'
+@test "grb passes list args through" {
+  RUN_ID=5 run gr 'grb --workflow ci.yml | cat'
   [ "$status" -eq 0 ]
-  grep -q -- 'run list --branch pr-branch --workflow ci.yml' "$HOME/gh-calls"
+  grep -q -- 'run list --branch this-branch --workflow ci.yml' "$HOME/gh-calls"
   grep -qx -- 'gh run view 5 --web' "$HOME/gh-calls"
 }
 
