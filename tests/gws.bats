@@ -101,7 +101,9 @@ state_of() { item_for "$1" | jq -r '.state + "|" + .reason'; }
   main=$(make_repo personal/app)
   git -C "$main" branch pushed-already main
   git -C "$main" checkout -q -b local-only
-  git -C "$main" commit -q --allow-empty -m wip
+  echo wip >"$main/wip.txt"
+  git -C "$main" add wip.txt
+  git -C "$main" commit -q -m wip
   git -C "$main" checkout -q main
   gws --json >/dev/null
   [ "$(jq -r '.items[] | select(.path == "") | .branch + "|" + .reason' "$GWS_CACHE")" = "local-only|never pushed" ]
@@ -424,8 +426,245 @@ merged() { set_prs "$1" "[{\"headRefName\":\"$2\",\"state\":\"MERGED\",\"headRef
 @test "gwclean rejects unknown arguments; gws no longer takes --clean" {
   run gwclean --nope
   [ "$status" -eq 64 ]
-  run gwclean -y
-  [ "$status" -eq 64 ]
   run gws --clean
   [ "$status" -eq 64 ]
+}
+
+# squash <main> <wt>: land wt's changes on origin/main as one new commit, as a
+# squash merge does, so wt's own commits are not ancestors of main
+squash() {
+  git -C "$1" merge -q --squash "$(git -C "$2" rev-parse HEAD)" >/dev/null
+  git -C "$1" commit -q -m squashed
+  git -C "$1" push -q origin main
+}
+
+@test "squash-merged worktree with no matching PR is done once old enough" {
+  export GWS_MIN_AGE=0
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" feat)
+  squash "$main" "$wt"
+  gws --json >/dev/null
+  [ "$(state_of "$wt")" = "done|already in origin/main" ]
+  [ "$(item_for "$wt" | jq -c '[.in_base, .remote, .dirty, .base]')" = '[true,false,false,"origin/main"]' ]
+}
+
+@test "work already in main stays orphaned while the worktree is new" {
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" feat)
+  squash "$main" "$wt"
+  gws --json >/dev/null
+  [ "$(state_of "$wt")" = "orphaned|never pushed" ]
+  [ "$(item_for "$wt" | jq .in_base)" = true ]
+}
+
+@test "work already in main with uncommitted changes is not done" {
+  export GWS_MIN_AGE=0
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" feat)
+  squash "$main" "$wt"
+  touch "$wt/wip"
+  gws --json >/dev/null
+  [ "$(item_for "$wt" | jq -r .state)" = orphaned ]
+}
+
+@test "worktree-<N>-* already in main with issue N open stays tracked" {
+  export GWS_MIN_AGE=0
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" worktree-7-feat)
+  squash "$main" "$wt"
+  set_issue "$main" 7 OPEN
+  gws --json >/dev/null
+  [ "$(state_of "$wt")" = "tracked|" ]
+}
+
+@test "a worktree with no commits of its own is done; a changed one is not" {
+  export GWS_MIN_AGE=0
+  main=$(make_repo personal/app)
+  empty=$BATS_TEST_TMPDIR/wt/app/empty
+  mkdir -p "$(dirname "$empty")"
+  git -C "$main" worktree add -q -b empty "$empty" main
+  empty=$(cd "$empty" && pwd -P)
+  wt=$(add_worktree "$main" feat)
+  gws --json >/dev/null
+  [ "$(state_of "$empty")" = "done|already in origin/main" ]
+  [ "$(item_for "$wt" | jq -c '[.state, .in_base, .unpushed]')" = '["orphaned",false,1]' ]
+}
+
+@test "a branch that conflicts with main is not in main" {
+  export GWS_MIN_AGE=0
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" feat)
+  echo other >"$main/feat.txt"
+  git -C "$main" add feat.txt
+  git -C "$main" commit -q -m clash
+  git -C "$main" push -q origin main
+  gws --json >/dev/null
+  [ "$(item_for "$wt" | jq .in_base)" = false ]
+}
+
+@test "gwclean fetches the default branch before judging" {
+  export GWS_MIN_AGE=0
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" feat)
+  other=$BATS_TEST_TMPDIR/other
+  git clone -q "$BATS_TEST_TMPDIR/origins/personal/app.git" "$other"
+  echo feat >"$other/feat.txt"
+  git -C "$other" add feat.txt
+  git -C "$other" commit -q -m "landed elsewhere"
+  git -C "$other" push -q origin main
+  gws --json >/dev/null
+  [ "$(item_for "$wt" | jq -r .state)" = orphaned ]
+  run gwclean
+  [[ "$output" == *"would remove personal/app $wt feat"* ]]
+}
+
+@test "gwclean -y and --confirm remove an already-merged worktree" {
+  export GWS_MIN_AGE=0
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" feat)
+  squash "$main" "$wt"
+  run gwclean -y
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"1 removed, 0 kept"* ]]
+  [ ! -d "$wt" ]
+  wt=$(add_worktree "$main" feat2)
+  squash "$main" "$wt"
+  run gwclean --confirm
+  [[ "$output" == *"1 removed, 0 kept"* ]]
+  [ ! -d "$wt" ]
+}
+
+@test "gwclean dry run counts what it would remove and summarizes the rest" {
+  main=$(make_repo personal/app)
+  fin=$(add_worktree "$main" fin --push)
+  merged "$main" fin "$(git -C "$fin" rev-parse HEAD)"
+  lost=$(add_worktree "$main" lost)
+  touch "$lost/dirty"
+  ahead=$(add_worktree "$main" ahead --push)
+  git -C "$ahead" commit -q --allow-empty -m more
+  run gwclean
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"3 items: 1 done, 0 tracked, 2 orphaned, 0 unknown"* ]]
+  [[ "$output" == *"orphaned: 1 never pushed; 1 pushed, no PR/issue"* ]]
+  [[ "$output" == *"1 without a remote branch, 2 with unpushed commits, 1 with uncommitted changes, 3 with work not in the default branch"* ]]
+  [[ "$output" == *"dry run: 1 to remove (1 worktrees, 0 branches), 0 kept"* ]]
+  [[ "$output" == *"2 orphaned branches have work not in the default branch"* ]]
+}
+
+@test "gwclean --push lists, and with -y pushes, orphans with unpushed work" {
+  main=$(make_repo personal/app)
+  lost=$(add_worktree "$main" lost)
+  ahead=$(add_worktree "$main" ahead --push)
+  git -C "$ahead" commit -q --allow-empty -m more
+  same=$(add_worktree "$main" same --push)
+  run gwclean --push
+  [[ "$output" == *"would push personal/app $lost lost"* ]]
+  [[ "$output" == *"would push personal/app $ahead ahead"* ]]
+  [[ "$output" != *"push personal/app $same"* ]]
+  run git -C "$main" rev-parse -q --verify refs/remotes/origin/lost
+  [ "$status" -ne 0 ]
+  run gwclean --push -y
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"2 pushed, 0 PRs opened, 0 failed"* ]]
+  git -C "$main" fetch -q origin
+  [ "$(git -C "$main" rev-parse origin/lost)" = "$(git -C "$lost" rev-parse HEAD)" ]
+  [ "$(git -C "$main" rev-parse origin/ahead)" = "$(git -C "$ahead" rev-parse HEAD)" ]
+  [ "$(gh_calls 'pr create')" = 0 ]
+}
+
+@test "gwclean --create-pr pushes and opens PRs; Closes #N on issue branches" {
+  main=$(make_repo personal/app)
+  plain=$(add_worktree "$main" plain)
+  issue=$(add_worktree "$main" worktree-12-thing --push)
+  set_issue "$main" 12 CLOSED
+  run gwclean --create-pr
+  [[ "$output" == *"would push personal/app $plain plain"* ]]
+  [[ "$output" == *"would open PR personal/app $plain plain into main"* ]]
+  [[ "$output" == *"would open PR personal/app $issue worktree-12-thing into main"* ]]
+  [ "$(gh_calls 'pr create')" = 0 ]
+  run gwclean --create-pr --confirm
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"opened  personal/app $plain plain: https://github.com/fake/app/pull/99"* ]]
+  [[ "$output" == *"1 pushed, 2 PRs opened, 0 failed"* ]]
+  grep -qx -- 'pr create --fill --base main --head plain' "$FAKE_GH/calls"
+  grep -q -- 'pr create --base main --head worktree-12-thing --title work on worktree-12-thing --body Closes #12' "$FAKE_GH/calls"
+}
+
+@test "gwclean --create-pr reports a failed PR" {
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" plain --push)
+  touch "$FAKE_GH/app/create-fail"
+  run gwclean --create-pr -y
+  [[ "$output" == *"PR failed personal/app $wt plain"* ]]
+  [[ "$output" == *"0 pushed, 0 PRs opened, 1 failed"* ]]
+}
+
+@test "gwclean judges nothing in main when the fetch fails" {
+  export GWS_MIN_AGE=0
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" feat)
+  squash "$main" "$wt"
+  git -C "$main" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
+  run gwclean
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"would remove personal/app $wt"* ]]
+  [ "$(item_for "$wt" | jq -c '[.state, .in_base]')" = '["orphaned",null]' ]
+}
+
+@test "gwclean --push pushes a branch whose tip only another remote branch has" {
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" feat --push)
+  git -C "$wt" commit -q --allow-empty -m more
+  git -C "$wt" push -q origin feat:refs/heads/other
+  run gwclean --push
+  [[ "$output" == *"would push personal/app $wt feat"* ]]
+  run gwclean --push -y
+  [[ "$output" == *"1 pushed, 0 PRs opened, 0 failed"* ]]
+  git -C "$main" fetch -q origin
+  [ "$(git -C "$main" rev-parse origin/feat)" = "$(git -C "$wt" rev-parse HEAD)" ]
+}
+
+@test "gwclean --create-pr retries a PR that failed after its push" {
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" plain)
+  git -C "$main" worktree remove "$wt"
+  touch "$FAKE_GH/app/create-fail"
+  run gwclean --create-pr -y
+  [[ "$output" == *"pushed  personal/app (no worktree) plain"* ]]
+  [[ "$output" == *"PR failed personal/app (no worktree) plain"* ]]
+  rm "$FAKE_GH/app/create-fail"
+  run gwclean --create-pr
+  [[ "$output" == *"would open PR personal/app (no worktree) plain into main"* ]]
+  [[ "$output" != *"would push"* ]]
+  run gwclean --create-pr -y
+  [[ "$output" == *"0 pushed, 1 PRs opened, 0 failed"* ]]
+  run gwclean --create-pr
+  [[ "$output" != *"would open PR"* ]]
+}
+
+@test "gwclean records a failed PR past a stale pending-list lock" {
+  main=$(make_repo personal/app)
+  add_worktree "$main" plain >/dev/null
+  mkdir "$GWS_CACHE.pending-pr.lock"
+  touch -t 202001010000 "$GWS_CACHE.pending-pr.lock"
+  touch "$FAKE_GH/app/create-fail"
+  run gwclean --create-pr -y
+  [ "$status" -eq 0 ]
+  grep -qx "personal/app"$'\t'"plain" "$GWS_CACHE.pending-pr"
+  [ ! -d "$GWS_CACHE.pending-pr.lock" ]
+}
+
+@test "gwclean --create-pr retries a failed PR on a branch whose issue is open" {
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" worktree-12-thing)
+  git -C "$main" worktree remove "$wt"
+  set_issue "$main" 12 OPEN
+  touch "$FAKE_GH/app/create-fail"
+  run gwclean --create-pr -y
+  [[ "$output" == *"PR failed personal/app (no worktree) worktree-12-thing"* ]]
+  [ "$(jq -r '.items[] | select(.branch == "worktree-12-thing") | .state' "$GWS_CACHE")" = tracked ]
+  rm "$FAKE_GH/app/create-fail"
+  run gwclean --create-pr -y
+  [[ "$output" == *"0 pushed, 1 PRs opened, 0 failed"* ]]
+  [ "$(gh_calls 'pr create')" = 2 ]
 }

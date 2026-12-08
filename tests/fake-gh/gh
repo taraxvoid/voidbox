@@ -6,6 +6,7 @@
 #   fail       if present, every call fails
 #   garbage    if present, `gh pr list` prints text that is not JSON
 #   sleep      if present, every call sleeps this many seconds first
+#   create-fail  if present, `gh pr create` fails
 # Every call is appended to $FAKE_GH/calls.
 set -euo pipefail
 dir=$FAKE_GH/$(basename "$(git rev-parse --show-toplevel)")
@@ -28,5 +29,9 @@ case "$1 $2" in
     if [ "$filter" = . ]; then printf '%s\n' "$prs"; else jq -r "$filter" <<<"$prs"; fi
     ;;
   "issue view") cat "$dir/issue-$3" 2>/dev/null || exit 1 ;;
+  "pr create")
+    if [ -e "$dir/create-fail" ]; then exit 1; fi
+    echo "https://github.com/fake/$(basename "$dir")/pull/99"
+    ;;
   *) echo "fake gh: unsupported: $*" >&2; exit 1 ;;
 esac

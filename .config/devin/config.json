@@ -390,6 +390,8 @@
       "Exec(comm)",
       "Exec(mise implode*)",
       "Exec(gws *--yes*)",
+      "Exec(gwclean *-y*)",
+      "Exec(gwclean *--confirm*)",
       "Write(~/**/.zshenv)",
       "Write(~/**/.zsh_aliases)",
       "Write(~/**/.zsh_plugins.txt)",

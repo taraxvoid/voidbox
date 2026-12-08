@@ -38,7 +38,10 @@ add_worktree() {
   wt=$BATS_TEST_TMPDIR/wt/$(basename "$main")/${branch//\//-}
   mkdir -p "$(dirname "$wt")"
   git -C "$main" worktree add -q -b "$branch" "$wt" main
-  git -C "$wt" commit -q --allow-empty -m "work on $branch"
+  # a real change, so the branch is not already "in" main
+  printf '%s\n' "$branch" >"$wt/${branch//\//-}.txt"
+  git -C "$wt" add -A
+  git -C "$wt" commit -q -m "work on $branch"
   if [ "${3:-}" = --push ]; then git -C "$wt" push -q -u origin "$branch"; fi
   (cd "$wt" && pwd -P)
 }
