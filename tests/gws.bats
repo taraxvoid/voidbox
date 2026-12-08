@@ -640,6 +640,18 @@ squash() {
   [[ "$output" != *"would open PR"* ]]
 }
 
+@test "gwclean records a failed PR past a stale pending-list lock" {
+  main=$(make_repo personal/app)
+  add_worktree "$main" plain >/dev/null
+  mkdir "$GWS_CACHE.pending-pr.lock"
+  touch -t 202001010000 "$GWS_CACHE.pending-pr.lock"
+  touch "$FAKE_GH/app/create-fail"
+  run gwclean --create-pr -y
+  [ "$status" -eq 0 ]
+  grep -qx "personal/app"$'\t'"plain" "$GWS_CACHE.pending-pr"
+  [ ! -d "$GWS_CACHE.pending-pr.lock" ]
+}
+
 @test "gwclean --create-pr retries a failed PR on a branch whose issue is open" {
   main=$(make_repo personal/app)
   wt=$(add_worktree "$main" worktree-12-thing)

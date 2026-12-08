@@ -220,12 +220,25 @@ pending_pr() {
   local f=$cache.pending-pr line=$2$'\t'$3
   case $1 in
     has) [ -s "$f" ] && grep -qxF -- "$line" "$f" ;;
-    add) pending_pr has "$2" "$3" || printf '%s\n' "$line" >>"$f" ;;
-    drop)
-      if pending_pr has "$2" "$3"; then
-        { grep -vxF -- "$line" "$f" || true; } >"$f.tmp"
-        mv "$f.tmp" "$f"
+    add | drop)
+      # one writer at a time, or overlapping gwclean runs lose each other's
+      # updates; a lock older than a minute was left by a killed run
+      local i=0
+      until mkdir "$f.lock" 2>/dev/null; do
+        if [ $(($(date +%s) - $(mtime "$f.lock" 2>/dev/null || date +%s))) -gt 60 ]; then
+          rmdir "$f.lock" 2>/dev/null || true
+        fi
+        i=$((i + 1))
+        if [ "$i" -gt 100 ]; then echo "gws: $f.lock is held; pending PR list not updated" >&2; return 0; fi
+        sleep 0.1
+      done
+      if [ "$1" = add ]; then
+        pending_pr has "$2" "$3" || printf '%s\n' "$line" >>"$f"
+      elif pending_pr has "$2" "$3"; then
+        { grep -vxF -- "$line" "$f" || true; } >"$f.tmp.$$"
+        mv "$f.tmp.$$" "$f"
       fi
+      rmdir "$f.lock"
       ;;
   esac
 }
