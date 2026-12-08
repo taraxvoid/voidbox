@@ -639,3 +639,18 @@ squash() {
   run gwclean --create-pr
   [[ "$output" != *"would open PR"* ]]
 }
+
+@test "gwclean --create-pr retries a failed PR on a branch whose issue is open" {
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" worktree-12-thing)
+  git -C "$main" worktree remove "$wt"
+  set_issue "$main" 12 OPEN
+  touch "$FAKE_GH/app/create-fail"
+  run gwclean --create-pr -y
+  [[ "$output" == *"PR failed personal/app (no worktree) worktree-12-thing"* ]]
+  [ "$(jq -r '.items[] | select(.branch == "worktree-12-thing") | .state' "$GWS_CACHE")" = tracked ]
+  rm "$FAKE_GH/app/create-fail"
+  run gwclean --create-pr -y
+  [[ "$output" == *"0 pushed, 1 PRs opened, 0 failed"* ]]
+  [ "$(gh_calls 'pr create')" = 2 ]
+}

@@ -386,7 +386,12 @@ clean() {
         echo "PR failed $repo $what $branch"; failed=$((failed + 1))
         pending_pr add "$repo" "$branch"
       fi
-    done 3< <(jq -r '.items[] | select(.state == "orphaned" and .branch != "" and .in_base == false)
+    # a pending branch is tracked once pushed if its issue is open; it still
+    # needs the PR that failed
+    done 3< <(jq -r --arg pend "$(cat "$cache.pending-pr" 2>/dev/null || true)" '
+      ($pend | split("\n")) as $p
+      | .items[] | select(.branch != "" and .in_base == false and (.state == "orphaned"
+          or (.state == "tracked" and .pr == null and ([.repo, .branch] | join("\t") | IN($p[])))))
       | [.repo, .path, .branch, (.remote | tostring),
          (.issue // "" | tostring), (.base // ""), (.dirty | tostring)] | join("\u001f")' "$cache")
   fi
