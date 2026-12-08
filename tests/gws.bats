@@ -515,7 +515,7 @@ squash() {
   gws --json >/dev/null
   [ "$(item_for "$wt" | jq -r .state)" = orphaned ]
   run gwclean
-  [[ "$output" == *"would remove personal/app $wt feat"* ]]
+  assert_output --partial "would remove personal/app $wt feat"
 }
 
 @test "gwclean -y and --confirm remove an already-merged worktree" {
@@ -525,12 +525,12 @@ squash() {
   squash "$main" "$wt"
   run gwclean -y
   [ "$status" -eq 0 ]
-  [[ "$output" == *"1 removed, 0 kept"* ]]
+  assert_output --partial "1 removed, 0 kept"
   [ ! -d "$wt" ]
   wt=$(add_worktree "$main" feat2)
   squash "$main" "$wt"
   run gwclean --confirm
-  [[ "$output" == *"1 removed, 0 kept"* ]]
+  assert_output --partial "1 removed, 0 kept"
   [ ! -d "$wt" ]
 }
 
@@ -544,11 +544,11 @@ squash() {
   git -C "$ahead" commit -q --allow-empty -m more
   run gwclean
   [ "$status" -eq 0 ]
-  [[ "$output" == *"3 items: 1 done, 0 tracked, 2 orphaned, 0 unknown"* ]]
-  [[ "$output" == *"orphaned: 1 never pushed; 1 pushed, no PR/issue"* ]]
-  [[ "$output" == *"1 without a remote branch, 2 with unpushed commits, 1 with uncommitted changes, 3 with work not in the default branch"* ]]
-  [[ "$output" == *"dry run: 1 to remove (1 worktrees, 0 branches), 0 kept"* ]]
-  [[ "$output" == *"2 orphaned branches have work not in the default branch"* ]]
+  assert_output --partial "3 items: 1 done, 0 tracked, 2 orphaned, 0 unknown"
+  assert_output --partial "orphaned: 1 never pushed; 1 pushed, no PR/issue"
+  assert_output --partial "1 without a remote branch, 2 with unpushed commits, 1 with uncommitted changes, 3 with work not in the default branch"
+  assert_output --partial "dry run: 1 to remove (1 worktrees, 0 branches), 0 kept"
+  assert_output --partial "2 orphaned branches have work not in the default branch"
 }
 
 @test "gwclean --push lists, and with -y pushes, orphans with unpushed work" {
@@ -558,14 +558,14 @@ squash() {
   git -C "$ahead" commit -q --allow-empty -m more
   same=$(add_worktree "$main" same --push)
   run gwclean --push
-  [[ "$output" == *"would push personal/app $lost lost"* ]]
-  [[ "$output" == *"would push personal/app $ahead ahead"* ]]
-  [[ "$output" != *"push personal/app $same"* ]]
+  assert_output --partial "would push personal/app $lost lost"
+  assert_output --partial "would push personal/app $ahead ahead"
+  refute_output --partial "push personal/app $same"
   run git -C "$main" rev-parse -q --verify refs/remotes/origin/lost
   [ "$status" -ne 0 ]
   run gwclean --push -y
   [ "$status" -eq 0 ]
-  [[ "$output" == *"2 pushed, 0 PRs opened, 0 failed"* ]]
+  assert_output --partial "2 pushed, 0 PRs opened, 0 failed"
   git -C "$main" fetch -q origin
   [ "$(git -C "$main" rev-parse origin/lost)" = "$(git -C "$lost" rev-parse HEAD)" ]
   [ "$(git -C "$main" rev-parse origin/ahead)" = "$(git -C "$ahead" rev-parse HEAD)" ]
@@ -578,14 +578,14 @@ squash() {
   issue=$(add_worktree "$main" worktree-12-thing --push)
   set_issue "$main" 12 CLOSED
   run gwclean --create-pr
-  [[ "$output" == *"would push personal/app $plain plain"* ]]
-  [[ "$output" == *"would open PR personal/app $plain plain into main"* ]]
-  [[ "$output" == *"would open PR personal/app $issue worktree-12-thing into main"* ]]
+  assert_output --partial "would push personal/app $plain plain"
+  assert_output --partial "would open PR personal/app $plain plain into main"
+  assert_output --partial "would open PR personal/app $issue worktree-12-thing into main"
   [ "$(gh_calls 'pr create')" = 0 ]
   run gwclean --create-pr --confirm
   [ "$status" -eq 0 ]
-  [[ "$output" == *"opened  personal/app $plain plain: https://github.com/fake/app/pull/99"* ]]
-  [[ "$output" == *"1 pushed, 2 PRs opened, 0 failed"* ]]
+  assert_output --partial "opened  personal/app $plain plain: https://github.com/fake/app/pull/99"
+  assert_output --partial "1 pushed, 2 PRs opened, 0 failed"
   grep -qx -- 'pr create --fill --base main --head plain' "$FAKE_GH/calls"
   grep -q -- 'pr create --base main --head worktree-12-thing --title work on worktree-12-thing --body Closes #12' "$FAKE_GH/calls"
 }
@@ -595,8 +595,8 @@ squash() {
   wt=$(add_worktree "$main" plain --push)
   touch "$FAKE_GH/app/create-fail"
   run gwclean --create-pr -y
-  [[ "$output" == *"PR failed personal/app $wt plain"* ]]
-  [[ "$output" == *"0 pushed, 0 PRs opened, 1 failed"* ]]
+  assert_output --partial "PR failed personal/app $wt plain"
+  assert_output --partial "0 pushed, 0 PRs opened, 1 failed"
 }
 
 @test "gwclean judges nothing in main when the fetch fails" {
@@ -607,7 +607,7 @@ squash() {
   git -C "$main" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
   run gwclean
   [ "$status" -eq 0 ]
-  [[ "$output" != *"would remove personal/app $wt"* ]]
+  refute_output --partial "would remove personal/app $wt"
   [ "$(item_for "$wt" | jq -c '[.state, .in_base]')" = '["orphaned",null]' ]
 }
 
@@ -617,9 +617,9 @@ squash() {
   git -C "$wt" commit -q --allow-empty -m more
   git -C "$wt" push -q origin feat:refs/heads/other
   run gwclean --push
-  [[ "$output" == *"would push personal/app $wt feat"* ]]
+  assert_output --partial "would push personal/app $wt feat"
   run gwclean --push -y
-  [[ "$output" == *"1 pushed, 0 PRs opened, 0 failed"* ]]
+  assert_output --partial "1 pushed, 0 PRs opened, 0 failed"
   git -C "$main" fetch -q origin
   [ "$(git -C "$main" rev-parse origin/feat)" = "$(git -C "$wt" rev-parse HEAD)" ]
 }
@@ -630,16 +630,16 @@ squash() {
   git -C "$main" worktree remove "$wt"
   touch "$FAKE_GH/app/create-fail"
   run gwclean --create-pr -y
-  [[ "$output" == *"pushed  personal/app (no worktree) plain"* ]]
-  [[ "$output" == *"PR failed personal/app (no worktree) plain"* ]]
+  assert_output --partial "pushed  personal/app (no worktree) plain"
+  assert_output --partial "PR failed personal/app (no worktree) plain"
   rm "$FAKE_GH/app/create-fail"
   run gwclean --create-pr
-  [[ "$output" == *"would open PR personal/app (no worktree) plain into main"* ]]
-  [[ "$output" != *"would push"* ]]
+  assert_output --partial "would open PR personal/app (no worktree) plain into main"
+  refute_output --partial "would push"
   run gwclean --create-pr -y
-  [[ "$output" == *"0 pushed, 1 PRs opened, 0 failed"* ]]
+  assert_output --partial "0 pushed, 1 PRs opened, 0 failed"
   run gwclean --create-pr
-  [[ "$output" != *"would open PR"* ]]
+  refute_output --partial "would open PR"
 }
 
 @test "gwclean records a failed PR past a stale pending-list lock" {
@@ -661,10 +661,10 @@ squash() {
   set_issue "$main" 12 OPEN
   touch "$FAKE_GH/app/create-fail"
   run gwclean --create-pr -y
-  [[ "$output" == *"PR failed personal/app (no worktree) worktree-12-thing"* ]]
+  assert_output --partial "PR failed personal/app (no worktree) worktree-12-thing"
   [ "$(jq -r '.items[] | select(.branch == "worktree-12-thing") | .state' "$GWS_CACHE")" = tracked ]
   rm "$FAKE_GH/app/create-fail"
   run gwclean --create-pr -y
-  [[ "$output" == *"0 pushed, 1 PRs opened, 0 failed"* ]]
+  assert_output --partial "0 pushed, 1 PRs opened, 0 failed"
   [ "$(gh_calls 'pr create')" = 2 ]
 }
