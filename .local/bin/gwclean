@@ -1,20 +1,38 @@
 #!/usr/bin/env bash
-# gwclean [--yes]: rescan (as gws -f does), then list every done item: a
-# worktree or local branch whose merged or closed PR has exactly its HEAD.
-# With --yes, remove those worktrees and delete those local branches. Each is
-# rechecked first and kept if it has local changes, moved since the scan, or its
-# directory is gone. Nothing else is ever removed; orphans stay put however old.
+# gwclean [--push] [--create-pr] [-y | --yes | --confirm]
+#
+# Rescan (as gws -f does, after fetching each repo's default branch), then list
+# every done item: a worktree or local branch whose merged or closed PR has
+# exactly its HEAD, or a clean one whose changes are all in origin's default
+# branch already (fast-forwarded, rebased, cherry-picked or squash-merged, or no
+# changes at all). Ends with counts: what would go, and how many items have no
+# remote branch, unpushed commits, uncommitted changes, or work not in the
+# default branch.
+#
+#   --push        also push orphaned branches whose work is not in the default
+#                 branch and that have commits origin lacks (never forced)
+#   --create-pr   also open a PR for each of those orphans, pushing first if
+#                 needed (gh pr create --fill, or gpp's title and Closes #N on
+#                 worktree-<N>-* branches)
+#   -y, --yes, --confirm
+#                 do it; without one this is a dry run
+#
+# Removal rechecks each item first and keeps it if it has local changes, moved
+# since the scan, or its directory is gone. Orphans are never removed, however
+# old.
 set -euo pipefail
 
-yes=()
+args=()
 while [ $# -gt 0 ]; do
   case $1 in
-    # no -y: the Claude deny rule keys on --yes, and one spelling keeps it whole
-    --yes) yes=(--yes) ;;
+    # the Claude deny rules key on -y and --confirm (--yes contains -y)
+    -y | --yes | --confirm) args+=(--yes) ;;
+    --push) args+=(__push) ;;
+    --create-pr) args+=(__create-pr) ;;
     -h | --help) sed -n '2,/^set -/p' "$0" | sed '$d;s/^# \{0,1\}//'; exit 0 ;;
     *) echo "gwclean: unknown argument: $1 (see gwclean --help)" >&2; exit 64 ;;
   esac
   shift
 done
 
-exec "$(dirname "${BASH_SOURCE[0]}")/gws" __clean ${yes[@]+"${yes[@]}"}
+exec "$(dirname "${BASH_SOURCE[0]}")/gws" __clean ${args[@]+"${args[@]}"}

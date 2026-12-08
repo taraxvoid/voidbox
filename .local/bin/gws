@@ -12,11 +12,14 @@
 #   gws --here [dir]     one line for the worktree holding dir (default cwd);
 #                        exits 2 if it is orphaned
 #
-# gwclean [--yes] lists (or removes) the done items.
+# gwclean [--push] [--create-pr] [--yes] lists (or removes) the done items.
 #
 # An item is a non-main worktree, or a local branch with commits on no remote
 # and no worktree, in any repo at $GWS_ROOTS/*/* (default ~/projects/*/*).
-#   done      a merged or closed PR has this HEAD
+#   done      a merged or closed PR has this HEAD, or the branch is clean and
+#             everything it changes is already in origin's default branch (its
+#             worktree, if any, made over $GWS_MIN_AGE seconds ago, default a day;
+#             a worktree-<N>-* branch with issue #N open stays tracked)
 #   tracked   pushed and an open PR, or branch worktree-<N>-* with issue #N open
 #   orphaned  anything else, with a reason
 #   unknown   the repo could not be checked
@@ -25,6 +28,7 @@ set -euo pipefail
 
 roots=${GWS_ROOTS:-$HOME/projects}
 max_age=${GWS_MAX_AGE:-900}
+min_age=${GWS_MIN_AGE:-86400}
 cache=${GWS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/gws.json}
 # one EXIT trap for both: scan_all's temp file and refresh's lock
 tmp='' lock_held=''
@@ -37,17 +41,17 @@ trap cleanup EXIT
 self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH_SOURCE[0]}")
 
 # item <repo> <path> <branch> <state> <reason> <pr> <issue> <local_changes 0|1>
-#      [head] [last commit, unix time]
+#      [head] [last commit, unix time] [extra fields, a JSON object]
 item() {
   jq -cn --arg repo "$1" --arg path "$2" --arg branch "$3" --arg state "$4" \
     --arg reason "$5" --arg pr "$6" --arg issue "$7" --arg lc "$8" \
-    --arg head "${9:-}" --arg ts "${10:-}" \
+    --arg head "${9:-}" --arg ts "${10:-}" --argjson extra "${11:-null}" \
     '{repo: $repo, path: $path, branch: $branch, state: $state, reason: $reason,
       pr: (if $pr == "" then null else ($pr | tonumber) end),
       issue: (if $issue == "" then null else ($issue | tonumber) end),
       local_changes: ($lc == "1"),
       head: (if $head == "" then null else $head end),
-      last_commit: (if $ts == "" then null else ($ts | tonumber) end)}'
+      last_commit: (if $ts == "" then null else ($ts | tonumber) end)} + ($extra // {})'
 }
 
 # worktree_records <main>: path, branch, head for each non-main worktree, split by
@@ -62,68 +66,119 @@ worktree_records() {
   '
 }
 
-# classify <main> <repo> <path> <branch> <head> <prs-json>: print one item
+default_base() { # <main>: origin's default branch as a remote ref (origin/main), or nothing
+  local b
+  b=$(git -C "$1" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null) || b=
+  for b in "$b" origin/main origin/master; do
+    if [ -n "$b" ] && git -C "$1" rev-parse -q --verify "refs/remotes/$b^{commit}" >/dev/null; then
+      printf '%s\n' "$b"
+      return
+    fi
+  done
+}
+
+# contained <main> <base> <head>: is everything head changes already in base?
+# True when head is an ancestor of base, or merging head into base would leave
+# base's tree unchanged (squash, rebase and cherry-pick merges, empty branches).
+contained() {
+  local tree rc=0 out
+  if git -C "$1" merge-base --is-ancestor "$3" "$2" 2>/dev/null; then return 0; fi
+  tree=$(git -C "$1" merge-tree --write-tree --no-messages "$2" "$3" 2>/dev/null) || rc=$?
+  case $rc in
+    0) [ "$tree" = "$(git -C "$1" rev-parse "$2^{tree}")" ] ;;
+    1) return 1 ;; # conflicts: head changes something base changed differently
+    *) # git before 2.38 has no --write-tree: every commit patch-equivalent to one in base
+      out=$(git -C "$1" cherry "$2" "$3" 2>/dev/null) || return 1
+      ! printf '%s\n' "$out" | grep -q '^+'
+      ;;
+  esac
+}
+
+# classify <main> <repo> <path> <branch> <head> <prs-json> [base]: print one item.
+# base is origin's default branch (origin/main), or empty when unknown.
 classify() {
-  local main=$1 repo=$2 path=$3 branch=$4 head=$5 prs=$6
-  local lc=0 pushed=0 open finished closed n st ts
+  local main=$1 repo=$2 path=$3 branch=$4 head=$5 prs=$6 base=${7:-}
+  local lc=0 dirty=0 remote=0 unpushed in_base='' fresh=0 open finished closed n st ts x
   ts=$(git -C "$main" log -1 --format=%ct "$head" 2>/dev/null || true)
-  if [ -n "$path" ] && [ -n "$(git -C "$path" status --porcelain 2>/dev/null)" ]; then lc=1; fi
-  if [ -z "$branch" ]; then
-    item "$repo" "$path" "" orphaned "detached HEAD" "" "" "$lc" "$head" "$ts"
-    return
+  if [ -n "$path" ] && [ -n "$(git -C "$path" status --porcelain 2>/dev/null)" ]; then dirty=1 lc=1; fi
+  unpushed=$(git -C "$main" rev-list --count "$head" --not --remotes 2>/dev/null || echo 0)
+  if [ -n "$base" ]; then
+    if contained "$main" "$base" "$head"; then in_base=true; else in_base=false; fi
   fi
-  if git -C "$main" rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null; then
-    pushed=1
+  # a worktree made in the last day may have a session about to start work in it
+  if [ -n "$path" ] && [ -e "$path/.git" ] &&
+    [ $(($(date +%s) - $(mtime "$path/.git"))) -lt "$min_age" ]; then fresh=1; fi
+  if [ -n "$branch" ] && git -C "$main" rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null; then
+    remote=1
     if [ "$(git -C "$main" rev-list --count "origin/$branch..$head")" != 0 ]; then lc=1; fi
   fi
+  x=$(jq -cn --arg d "$dirty" --arg r "$remote" --arg u "$unpushed" --arg ib "$in_base" --arg b "$base" \
+    '{dirty: ($d == "1"), remote: ($r == "1"), unpushed: ($u | tonumber),
+      in_base: (if $ib == "" then null else $ib == "true" end),
+      base: (if $b == "" then null else $b end)}')
+  # emit <state> <reason> <pr> <issue>
+  emit() { item "$repo" "$path" "$branch" "$1" "$2" "$3" "$4" "$lc" "$head" "$ts" "$x"; }
+
+  if [ -z "$branch" ]; then emit orphaned "detached HEAD" "" ""; return; fi
   n=$(printf '%s\n' "$branch" | sed -n 's/^worktree-\([0-9][0-9]*\)-.*/\1/p')
 
   open=$(jq -r --arg b "$branch" \
     'first(.[] | select(.headRefName == $b and .state == "OPEN") | .number) // empty' <<<"$prs")
-  if [ -n "$open" ]; then
-    item "$repo" "$path" "$branch" tracked "" "$open" "$n" "$lc" "$head" "$ts"
-    return
-  fi
+  if [ -n "$open" ]; then emit tracked "" "$open" "$n"; return; fi
   finished=$(jq -r --arg b "$branch" --arg h "$head" \
     'first(.[] | select(.headRefName == $b and .state != "OPEN" and .headRefOid == $h) | .number) // empty' <<<"$prs")
-  if [ -n "$finished" ]; then
-    item "$repo" "$path" "$branch" "done" "" "$finished" "$n" "$lc" "$head" "$ts"
-    return
+  if [ -n "$finished" ]; then emit "done" "" "$finished" "$n"; return; fi
+  if [ "$in_base" = true ] && [ "$dirty" = 0 ] && [ "$fresh" = 0 ]; then
+    # nothing would be lost; an open issue still keeps its branch
+    st=''
+    if [ -n "$n" ]; then st=$(cd "$main" && gh issue view "$n" --json state --jq .state 2>/dev/null) || st=error; fi
+    case $st in
+      OPEN) emit tracked "" "" "$n"; return ;;
+      error) ;; # fall through to the usual checks
+      # commits missing from origin/<branch> are in base too, so not local changes
+      *) lc=0; emit "done" "already in $base" "" "$n"; return ;;
+    esac
   fi
   closed=$(jq -r --arg b "$branch" \
     'first(.[] | select(.headRefName == $b and .state != "OPEN") | .number) // empty' <<<"$prs")
-  if [ "$pushed" = 0 ]; then
+  if [ "$remote" = 0 ]; then
     if [ -n "$closed" ]; then
-      item "$repo" "$path" "$branch" orphaned "commits after merged PR" "$closed" "$n" "$lc" "$head" "$ts"
+      emit orphaned "commits after merged PR" "$closed" "$n"
     else
-      item "$repo" "$path" "$branch" orphaned "never pushed" "" "$n" "$lc" "$head" "$ts"
+      emit orphaned "never pushed" "" "$n"
     fi
     return
   fi
   if [ -n "$n" ]; then
     if ! st=$(cd "$main" && gh issue view "$n" --json state --jq .state 2>/dev/null); then
-      item "$repo" "$path" "$branch" unknown "could not read issue #$n" "" "$n" "$lc" "$head" "$ts"
+      emit unknown "could not read issue #$n" "" "$n"
     elif [ "$st" = OPEN ]; then
-      item "$repo" "$path" "$branch" tracked "" "" "$n" "$lc" "$head" "$ts"
+      emit tracked "" "" "$n"
     else
-      item "$repo" "$path" "$branch" orphaned "issue #$n closed" "" "$n" "$lc" "$head" "$ts"
+      emit orphaned "issue #$n closed" "" "$n"
     fi
     return
   fi
   if [ -n "$closed" ]; then
-    item "$repo" "$path" "$branch" orphaned "commits after merged PR" "$closed" "" "$lc" "$head" "$ts"
+    emit orphaned "commits after merged PR" "$closed" ""
   else
-    item "$repo" "$path" "$branch" orphaned "pushed, no PR/issue" "" "" "$lc" "$head" "$ts"
+    emit orphaned "pushed, no PR/issue" "" ""
   fi
 }
 
 # scan_repo <main>: print one item per line for a repo's worktrees and branches
 scan_repo() {
-  local main=$1 repo prs records branches checked_out path branch head
+  local main=$1 repo prs records branches checked_out path branch head base
   repo=${main#"$roots"/}
   if ! git -C "$main" remote get-url origin >/dev/null 2>&1; then
     item "$repo" "$main" "" unknown "no origin remote" "" "" 0
     return
+  fi
+  base=$(default_base "$main")
+  if [ "${GWS_FETCH:-0}" = 1 ] && [ -n "$base" ]; then
+    # gwclean judges "already in base" against the current base, not a stale one
+    git -C "$main" fetch -q --no-tags origin "+refs/heads/${base#origin/}:refs/remotes/$base" \
+      </dev/null >/dev/null 2>&1 || true
   fi
   if ! prs=$(cd "$main" && gh pr list --state all --limit 200 \
     --json headRefName,state,headRefOid,number 2>/dev/null); then
@@ -138,7 +193,7 @@ scan_repo() {
   # fd 3: gh and git would otherwise eat the loop's stdin
   while IFS=$'\037' read -r -u 3 path branch head; do
     [ -n "$path" ] || continue
-    classify "$main" "$repo" "$path" "$branch" "$head" "$prs"
+    classify "$main" "$repo" "$path" "$branch" "$head" "$prs" "$base"
   done 3<<<"$records"
 
   checked_out=$(printf '%s\n%s\n' "$(git -C "$main" symbolic-ref -q --short HEAD || true)" \
@@ -148,7 +203,7 @@ scan_repo() {
     [ -n "$branch" ] || continue
     if printf '%s\n' "$checked_out" | grep -qxF -- "$branch"; then continue; fi
     [ "$(git -C "$main" rev-list --count "$head" --not --remotes)" != 0 ] || continue
-    classify "$main" "$repo" "" "$branch" "$head" "$prs"
+    classify "$main" "$repo" "" "$branch" "$head" "$prs" "$base"
   done 3<<<"$branches"
 }
 
@@ -189,8 +244,52 @@ render() { # <all 0|1>: table of items from the cache
   ' "$cache"
 }
 
-clean() { # <yes 0|1>: remove done worktrees and branches, rechecking each first
-  local yes=$1 repo path branch head lc main cur what removed=0 kept=0
+summary() { # counts over the scan in the cache
+  jq -r '
+    def n(f): map(select(f)) | length;
+    (.items | map(select(.head != null))) as $i
+    | "\(.items | length) items: \(.totals.done) done, \(.totals.tracked) tracked, \(.totals.orphaned) orphaned, \(.totals.unknown) unknown",
+      ($i | map(select(.state == "orphaned")) | group_by(.reason) | map("\(length) \(.[0].reason)")
+        | join("; ") | select(. != "") | "  orphaned: " + .),
+      "  \($i | n(.branch != "" and .remote == false)) without a remote branch, \($i | n((.unpushed // 0) > 0)) with unpushed commits, \($i | n(.dirty == true)) with uncommitted changes, \($i | n(.in_base == false)) with work not in the default branch"
+  ' "$cache"
+}
+
+# create_pr <main> <branch> <base> <issue>: open a PR for branch the way gpp does:
+# --fill, or on worktree-<N>-* a title from the commit or issue and "Closes #N"
+create_pr() {
+  local main=$1 branch=$2 base=$3 n=$4 range own count title body
+  range="$base..refs/heads/$branch"
+  if [ -z "$n" ]; then
+    (cd "$main" && gh pr create --fill --base "${base#origin/}" --head "$branch" </dev/null)
+    return
+  fi
+  own=$(git -C "$main" rev-list --reverse --first-parent --no-merges "$range")
+  count=$(printf '%s\n' "$own" | grep -c . || true)
+  if [ "$count" = 1 ]; then
+    title=$(git -C "$main" log -1 --format=%s "$own")
+    body=$(git -C "$main" log -1 --format=%b "$own")
+  else
+    title=$(cd "$main" && gh issue view "$n" --json title --jq .title 2>/dev/null) || title=''
+    if [ -z "$title" ]; then title=$(printf '%s\n' "${branch#worktree-"$n"-}" | tr - ' '); fi
+    title="branch:$branch - $title"
+    body=$(git -C "$main" log --reverse --first-parent --no-merges --format='- **%s**' "$range")
+  fi
+  body="Closes #$n${body:+
+
+$body}"
+  (cd "$main" && gh pr create --base "${base#origin/}" --head "$branch" \
+    --title "$title" --body "$body" </dev/null)
+}
+
+# clean <yes 0|1> <push 0|1> <create-pr 0|1>: remove done worktrees and branches,
+# rechecking each first; with push or create-pr, also push orphaned branches with
+# work not in base and open PRs for them. Without yes, only say what it would do.
+clean() {
+  local yes=$1 push=$2 pr=$3 repo path branch head lc main cur what
+  local removed=0 kept=0 wts=0 brs=0 pushed=0 opened=0 failed=0 remote unpushed issue base dirty
+  local need note url n
+  export GWS_FETCH=1
   scan_all
   # fd 3: git would otherwise eat the loop's stdin
   while IFS=$'\037' read -r -u 3 repo path branch head lc; do
@@ -214,6 +313,7 @@ clean() { # <yes 0|1>: remove done worktrees and branches, rechecking each first
         echo "keep    $repo $what $branch (worktree changed since the scan)"; kept=$((kept + 1)); continue
       fi
     fi
+    if [ -n "$path" ]; then wts=$((wts + 1)); else brs=$((brs + 1)); fi
     if [ "$yes" = 0 ]; then echo "would remove $repo $what $branch"; continue; fi
     if [ -n "$path" ]; then
       git -C "$main" worktree unlock "$path" 2>/dev/null || true
@@ -221,18 +321,68 @@ clean() { # <yes 0|1>: remove done worktrees and branches, rechecking each first
       git -C "$main" worktree remove "$path" || { kept=$((kept + 1)); continue; }
     fi
     # -D: a squash or rebase merge leaves the branch unmerged as far as git knows;
-    # the scan proved a merged/closed PR has exactly this head
+    # the scan proved a merged/closed PR has exactly this head, or base has its content
     git -C "$main" branch -q -D "$branch"
     echo "removed $repo $what $branch"
     removed=$((removed + 1))
   done 3< <(jq -r '.items[] | select(.state == "done")
     | [.repo, .path, .branch, .head, (.local_changes | tostring)] | join("\u001f")' "$cache")
+
+  if [ "$push" = 1 ] || [ "$pr" = 1 ]; then
+    while IFS=$'\037' read -r -u 3 repo path branch remote unpushed issue base dirty; do
+      main=$roots/$repo
+      what=${path:-"(no worktree)"}
+      note=''
+      if [ "$dirty" = true ]; then note=' (uncommitted changes stay local)'; fi
+      case $branch in main | master | "${base#origin/}")
+        echo "skip    $repo $what $branch (the default branch)"; continue ;;
+      esac
+      need=0
+      if [ "$remote" = false ] || [ "$unpushed" -gt 0 ]; then need=1; fi
+      if [ "$need" = 1 ]; then
+        if [ "$yes" = 0 ]; then
+          echo "would push $repo $what $branch$note"
+        else
+          # from the worktree when there is one, so its pre-push hooks see its tree
+          if [ -n "$path" ] && [ -d "$path" ]; then cur=$path; else cur=$main; fi
+          if git -C "$cur" push -q -u origin "refs/heads/$branch:refs/heads/$branch" </dev/null; then
+            echo "pushed  $repo $what $branch$note"; pushed=$((pushed + 1))
+          else
+            echo "push failed $repo $what $branch"; failed=$((failed + 1)); continue
+          fi
+        fi
+      fi
+      [ "$pr" = 1 ] || continue
+      if [ -z "$base" ]; then
+        echo "skip PR $repo $what $branch (no default branch known)"; continue
+      fi
+      if [ "$yes" = 0 ]; then
+        echo "would open PR $repo $what $branch into ${base#origin/}"; continue
+      fi
+      if url=$(create_pr "$main" "$branch" "$base" "$issue"); then
+        echo "opened  $repo $what $branch: $url"; opened=$((opened + 1))
+      else
+        echo "PR failed $repo $what $branch"; failed=$((failed + 1))
+      fi
+    done 3< <(jq -r '.items[] | select(.state == "orphaned" and .branch != "" and .in_base == false)
+      | [.repo, .path, .branch, (.remote | tostring), (.unpushed | tostring),
+         (.issue // "" | tostring), (.base // ""), (.dirty | tostring)] | join("\u001f")' "$cache")
+  fi
+
+  echo
+  summary
   if [ "$yes" = 1 ]; then
     echo "$removed removed, $kept kept"
-    if [ "$removed" -gt 0 ]; then scan_all; fi
-  else
-    echo "dry run, $kept kept; run gwclean --yes to remove"
+    if [ "$push" = 1 ] || [ "$pr" = 1 ]; then echo "$pushed pushed, $opened PRs opened, $failed failed"; fi
+    if [ $((removed + pushed + opened)) -gt 0 ]; then scan_all; fi
+    return
   fi
+  echo "dry run: $((wts + brs)) to remove ($wts worktrees, $brs branches), $kept kept"
+  if [ "$push" = 0 ] && [ "$pr" = 0 ]; then
+    n=$(jq '[.items[] | select(.state == "orphaned" and .branch != "" and .in_base == false)] | length' "$cache")
+    if [ "$n" -gt 0 ]; then echo "$n orphaned branches have work not in the default branch: gwclean --push or --create-pr lists what it would do"; fi
+  fi
+  echo "run gwclean --yes (or -y, --confirm) with the same flags to do it"
 }
 
 mtime() { date -r "$1" +%s; } # works with GNU and BSD date
@@ -273,7 +423,7 @@ here() { # <dir>: one line for the worktree holding dir; returns 2 if orphaned
     echo "$branch: unknown (gh pr list failed)"
     return 0
   fi
-  line=$(classify "$main" "$repo" "$top" "$branch" "$head" "$prs" | jq -r '
+  line=$(classify "$main" "$repo" "$top" "$branch" "$head" "$prs" "$(default_base "$main")" | jq -r '
     (if .branch == "" then "HEAD" else .branch end) + ": " + .state
     + (if .reason != "" then " (" + .reason + ")" else "" end)
     + (if .local_changes then ", local changes" else "" end)')
@@ -281,7 +431,7 @@ here() { # <dir>: one line for the worktree holding dir; returns 2 if orphaned
   case $line in *": orphaned"*) return 2 ;; esac
 }
 
-mode=table all=0 force=0 bg=0 yes=0 dir=$PWD
+mode=table all=0 force=0 bg=0 yes=0 push=0 pr=0 dir=$PWD
 while [ $# -gt 0 ]; do
   case $1 in
     -a | --all) all=1 ;;
@@ -291,6 +441,8 @@ while [ $# -gt 0 ]; do
     --bg) bg=1 ;;
     __clean) mode=clean ;; # internal: gwclean
     --yes) yes=1 ;;
+    __push) push=1 ;;        # internal: gwclean --push
+    __create-pr) pr=1 ;;     # internal: gwclean --create-pr
     --here)
       mode=here
       if [ $# -gt 1 ] && [ "${2#-}" = "$2" ]; then dir=$2; shift; fi
@@ -330,6 +482,6 @@ case $mode in
     refresh "$force"
     ;;
   json) if [ "$force" = 1 ] || ! fresh; then scan_all; fi; cat "$cache" ;;
-  clean) clean "$yes" ;;
+  clean) clean "$yes" "$push" "$pr" ;;
   table) if [ "$force" = 1 ] || ! fresh; then scan_all; fi; render "$all" ;;
 esac

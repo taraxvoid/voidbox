@@ -351,12 +351,27 @@ prompt; see #149.
 
 ## Claude worktree cleanup
 
-`gwclean` rescans and lists every `done` item (a merged or closed PR's head is
-exactly the branch HEAD) across all repos; `gwclean --yes` removes those
-worktrees and deletes those local branches. Each one is rechecked first and kept if
-it has local changes, moved since the scan, or its directory is gone. Orphans are
-never removed, however old: the age column in `gws` is for triage only. Ignored
-files in a removed worktree (`node_modules`, `.env.local`) go with it.
+`gwclean` fetches each repo's default branch, rescans and lists every `done` item
+across all repos, then prints counts: how many it would remove, the orphans by
+reason, and how many items have no remote branch, unpushed commits, uncommitted
+changes, or work not in the default branch. An item is `done` when a merged or
+closed PR's head is exactly the branch HEAD, or when the branch is clean and
+merging it into `origin/<default>` would change nothing (fast-forwarded, rebased,
+cherry-picked or squash-merged, or no changes at all). That second rule skips
+worktrees made in the last day (`GWS_MIN_AGE`, in seconds), where a session may be
+about to start, and `worktree-<N>-*` branches whose issue #N is open.
+
+`gwclean --yes` (or `-y`, `--confirm`) removes those worktrees and deletes those
+local branches. Each one is rechecked first and kept if it has local changes,
+moved since the scan, or its directory is gone. Orphans are never removed, however
+old: the age column in `gws` is for triage only. Ignored files in a removed
+worktree (`node_modules`, `.env.local`) go with it.
+
+For orphans whose work is not in the default branch, `gwclean --push` lists the
+branches it would push (never forced), and `gwclean --create-pr` the PRs it would
+open, pushing first if needed: `gh pr create --fill`, or on `worktree-<N>-*`
+branches the title `gpp` would use and `Closes #N`. Add `--yes` to do it. Claude's
+deny rules block `gwclean` with `-y` or `--confirm`, so it can run the dry runs only.
 
 `.claude/scripts/cleanup-worktrees.sh [-n] [repo-dir]` removes git worktrees whose
 PR is merged or closed (needs `gh`). It skips the main checkout, open PRs, dirty
