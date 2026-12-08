@@ -1,3 +1,5 @@
+load assert
+
 setup() {
   load helpers
   setup_env

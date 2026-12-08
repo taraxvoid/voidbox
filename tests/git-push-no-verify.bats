@@ -1,3 +1,5 @@
+load assert
+
 setup() {
   load helpers
   setup_env
@@ -20,7 +22,7 @@ rewritten() { jq -r '.hookSpecificOutput.updatedInput.command' <<<"$output"; }
 
 @test "keeps tail-anchored deny patterns matching" {
   run hook "git push origin main"
-  [[ $(rewritten) == "git push "*" main" ]]
+  assert_regex "$(rewritten)" '^git push .* main$'
 }
 
 @test "leaves a push that already skips hooks alone" {
@@ -116,9 +118,9 @@ setup_srt() {
   wt=$(repo_with_hook 1 "echo '(fail) cli > parses flags'; echo 'open x: permission denied'; $noise")
   run in_repo "git push" "$wt"
   [ "$status" -eq 2 ]
-  [[ $output == *"LEFTHOOK_EXCLUDE=ci"* ]]
-  [[ $output == *"Lines that look like failures:"*"(fail) cli > parses flags"*"Last 40 lines:"* ]]
-  [[ $output == *"may be the sandbox"* ]]
+  assert_output --partial "LEFTHOOK_EXCLUDE=ci"
+  assert_output --regexp 'Lines that look like failures:.*\(fail\) cli > parses flags.*Last 40 lines:'
+  assert_output --partial "may be the sandbox"
   log=$(sed -n 's/^Full log: //p' <<<"$output")
   [ -f "$log" ] && grep -q '^noise 1$' "$log" && grep -q '(fail) cli' "$log"
   [ "$(stat -c %a "$log" 2>/dev/null || stat -f %Lp "$log")" = 600 ]

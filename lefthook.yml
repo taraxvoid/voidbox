@@ -18,6 +18,9 @@ pre-commit:
     ssh-config:
       glob: ".ssh/*"
       run: scripts/check-ssh.sh --staged {staged_files}
+    bats-asserts:
+      glob: "tests/*.bats"
+      run: scripts/check-bats-asserts.sh {staged_files}
     typos:
       run: typos --force-exclude {staged_files}
     private-strings:

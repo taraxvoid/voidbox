@@ -1,3 +1,5 @@
+load assert
+
 setup() {
   load helpers
   setup_env
@@ -40,7 +42,7 @@ setup() {
   before=$(cat "$s")
   rm -f "$s".bak.*
   run merge-settings.sh "$frag" "$s"
-  [[ "$output" == *"already up to date"* ]]
+  assert_output --partial "already up to date"
   [ "$(cat "$s")" = "$before" ]
   [ -z "$(ls "$s".bak.* 2>/dev/null)" ]
 }
@@ -55,7 +57,7 @@ setup() {
 @test "prints usage and exits 2 without both arguments" {
   run merge-settings.sh "$frag"
   [ "$status" -eq 2 ]
-  [[ "$output" == usage:* ]]
+  assert_output --regexp '^usage:'
 }
 
 @test "creates a missing settings file" {

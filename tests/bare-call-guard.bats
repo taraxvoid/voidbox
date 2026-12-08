@@ -1,3 +1,5 @@
+load assert
+
 setup() {
   export PATH=$BATS_TEST_DIRNAME/../.claude/scripts:$PATH
   export CLAUDE_SETTINGS=$BATS_TEST_TMPDIR/settings.json
@@ -91,7 +93,7 @@ blocks() {
 
 @test "names the misleading error and hides quoted text in the example" {
   blocks 'gh pr create --title "x" | cat' "not a sandbox limit"
-  [[ $output == *'`gh pr ...`'* ]]
+  assert_output --partial '`gh pr ...`'
 }
 
 @test "follows the settings' exclusion list" {

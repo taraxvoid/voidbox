@@ -2,6 +2,8 @@
 # bite. Skipped where bwrap or delegated cgroup controllers are unavailable (macOS,
 # CI containers); meant to be run in the disposable Linux VM.
 
+load assert
+
 setup() {
   command -v bwrap >/dev/null || skip "bubblewrap not installed"
   bwrap --ro-bind / / true 2>/dev/null || skip "bubblewrap blocked here"
@@ -23,8 +25,8 @@ setup() {
 @test "the tree is copied to /work and the original is untouched" {
   run "$sbx" --audit "$tree" sh -c 'cat seed && echo changed >seed && touch new && pwd'
   [ "$status" -eq 0 ]
-  [[ "$output" == *seed* ]]
-  [[ "$output" == */work ]]
+  assert_output --partial "seed"
+  assert_output --regexp '/work$'
   [ "$(cat "$tree/seed")" = seed ]
   [ ! -e "$tree/new" ]
 }
@@ -59,7 +61,7 @@ setup() {
   git init -q "$tree"
   run "$sbx" --audit-prepare "$tree" sh -c 'echo "[core] fsmonitor = evil" >>.git/config'
   [ "$status" -ne 0 ]
-  ! grep -q evil "$tree/.git/config"
+  refute grep -q evil "$tree/.git/config"
   run "$sbx" --audit-prepare "$tree" sh -c 'touch built'
   [ "$status" -eq 0 ]
 }
@@ -87,7 +89,7 @@ setup() {
 
 @test "the task cap stops a fork flood" {
   SBX_AUDIT_TASKS=20 run "$sbx" --audit "$tree" sh -c 'for i in $(seq 100); do sleep 5 & done; wait'
-  [[ "$output" == *[Ff]ork* || "$output" == *"Resource temporarily"* ]]
+  assert_output --regexp '[Ff]ork|Resource temporarily'
 }
 
 @test "the runtime cap kills a long runner" {
@@ -95,7 +97,7 @@ setup() {
   SBX_AUDIT_TIME=2 run "$sbx" --audit "$tree" sh -c 'echo started; sleep 60'
   [ "$status" -ne 0 ]
   # it ran, and was cut off by the 2 s cap rather than failing to start or finishing
-  [[ "$output" == *started* ]]
+  assert_output --partial "started"
   [ $((SECONDS - start)) -ge 1 ]
   [ $((SECONDS - start)) -lt 20 ]
 }

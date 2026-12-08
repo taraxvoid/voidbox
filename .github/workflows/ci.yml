@@ -54,6 +54,9 @@ jobs:
           sudo apt-get install -y -qq zsh
           zsh -n .zshrc .zshenv .zsh_aliases
 
+      - name: bats assertions (none that macOS bash would ignore)
+        run: scripts/check-bats-asserts.sh
+
       - name: bats
         run: bats tests/
 

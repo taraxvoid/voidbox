@@ -1,3 +1,5 @@
+load assert
+
 setup() {
   export FAKE_HERDR_LOG=$BATS_TEST_TMPDIR/herdr.log
   touch "$FAKE_HERDR_LOG"
@@ -32,5 +34,5 @@ setup() {
   ln -s "$(command -v bash)" "$BATS_TEST_TMPDIR/nobin/bash"
   run env PATH="$BATS_TEST_TMPDIR/nobin" "$script"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"herdr not installed"* ]]
+  assert_output --partial "herdr not installed"
 }

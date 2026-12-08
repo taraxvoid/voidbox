@@ -1,4 +1,6 @@
 # grw takes a run or job id (or nothing), with gh stubbed. Calls land in $HOME/gh-calls.
+load assert
+
 setup() {
   command -v zsh >/dev/null || skip "zsh not installed"
   export HOME=$BATS_TEST_TMPDIR/home
@@ -44,7 +46,7 @@ zc() {
 @test "grw rejects a non-numeric argument without calling gh" {
   run zc 'grw my-branch'
   [ "$status" -eq 1 ]
-  [[ $output == *"not a run or job id: my-branch"* ]]
+  assert_output --partial "not a run or job id: my-branch"
   [ ! -s "$HOME/gh-calls" ]
 }
 

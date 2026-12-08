@@ -1,3 +1,5 @@
+load assert
+
 setup() {
   load helpers
   setup_env
@@ -111,14 +113,14 @@ push() {
   stub_gh
   FAKE_AW=fail run push "git push"
   [ "$status" -eq 2 ]
-  [[ $output == *"bad frontmatter"* ]]
+  assert_output --partial "bad frontmatter"
 }
 
 @test "pre-push: blocks when compile rewrites a lock file" {
   stub_gh
   FAKE_AW=dirty run push "git push"
   [ "$status" -eq 2 ]
-  [[ $output == *"lock files"* ]]
+  assert_output --partial "lock files"
 }
 
 @test "pre-push: blocks when compile rewrites a tracked lock file" {
@@ -128,7 +130,7 @@ push() {
   git -C "$main" commit -q -m lock
   FAKE_AW=dirty run push "git push"
   [ "$status" -eq 2 ]
-  [[ $output == *"lock files"* ]]
+  assert_output --partial "lock files"
 }
 
 @test "pre-push: escape hatch skips the check" {

@@ -1,3 +1,5 @@
+load assert
+
 setup() {
   load helpers
   setup_env
@@ -28,7 +30,7 @@ setup() {
   run "$sbx" sh -c 'touch "$PWD/ok" && echo "[core] fsmonitor = evil" >>.git/config'
   [ "$status" -ne 0 ]
   [ -e "$repo/ok" ]
-  ! grep -q evil "$repo/.git/config"
+  refute grep -q evil "$repo/.git/config"
 }
 
 @test "hooks cannot be planted" {
@@ -82,7 +84,7 @@ setup() {
   cd "$repo"
   run "$sbx" sh -c "cat '$HOME/.private'"
   [ "$status" -ne 0 ]
-  [[ "$output" != *secret* ]]
+  refute_output --partial "secret"
 }
 
 @test "--offline blocks the network" {

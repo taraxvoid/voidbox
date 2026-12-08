@@ -1,3 +1,5 @@
+load assert
+
 setup() {
   load helpers
   setup_env
@@ -171,11 +173,11 @@ state_of() { item_for "$1" | jq -r '.state + "|" + .reason'; }
   set_prs "$main" '[{"headRefName":"kept","state":"OPEN","headRefOid":"x","number":1}]'
   run gws
   [ "$status" -eq 0 ]
-  [[ "$output" == *"lost"*"never pushed"* ]]
-  [[ "$output" != *"kept"* ]]
-  [[ "$output" == *"1 orphaned, 0 unknown, 1 tracked, 0 done"* ]]
+  assert_output --regexp 'lost.*never pushed'
+  refute_output --partial "kept"
+  assert_output --partial "1 orphaned, 0 unknown, 1 tracked, 0 done"
   run gws -a
-  [[ "$output" == *"kept"* ]]
+  assert_output --partial "kept"
 }
 
 @test "table suggests gwclean when items are done" {
@@ -183,7 +185,7 @@ state_of() { item_for "$1" | jq -r '.state + "|" + .reason'; }
   wt=$(add_worktree "$main" fin --push)
   set_prs "$main" "[{\"headRefName\":\"fin\",\"state\":\"MERGED\",\"headRefOid\":\"$(git -C "$wt" rev-parse HEAD)\",\"number\":2}]"
   run gws
-  [[ "$output" == *"gwclean"* ]]
+  assert_output --partial "gwclean"
 }
 
 @test "no repos gives zero totals" {
@@ -213,7 +215,7 @@ state_of() { item_for "$1" | jq -r '.state + "|" + .reason'; }
   wt=$(add_worktree "$main" lost)
   run gws
   [ "$(gh_calls 'pr list')" = 1 ]
-  [[ "$output" == *"gws -f rescans"* ]]
+  assert_output --partial "gws -f rescans"
   gws --json >/dev/null
   gws -a >/dev/null
   [ "$(gh_calls 'pr list')" = 1 ]
@@ -306,7 +308,7 @@ state_of() { item_for "$1" | jq -r '.state + "|" + .reason'; }
   touch "$FAKE_GH/app/fail"
   run gws --here "$wt"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"unknown"* ]]
+  assert_output --partial "unknown"
 }
 
 @test "--here handles a path with a space" {
@@ -343,7 +345,7 @@ merged() { set_prs "$1" "[{\"headRefName\":\"$2\",\"state\":\"MERGED\",\"headRef
   [ "$(item_for "$wt" | jq -r .head)" = "$(git -C "$wt" rev-parse HEAD)" ]
   [ "$(item_for "$wt" | jq -r '.last_commit | type')" = number ]
   run gws
-  [[ "$output" == "orphaned  0d"*"lost"* ]]
+  assert_output --regexp '^orphaned  0d.*lost'
 }
 
 @test "gwclean without --yes changes nothing" {
@@ -352,7 +354,7 @@ merged() { set_prs "$1" "[{\"headRefName\":\"$2\",\"state\":\"MERGED\",\"headRef
   merged "$main" fin "$(git -C "$wt" rev-parse HEAD)"
   run gwclean
   [ "$status" -eq 0 ]
-  [[ "$output" == *"would remove personal/app $wt fin"* ]]
+  assert_output --partial "would remove personal/app $wt fin"
   [ -d "$wt" ]
   git -C "$main" rev-parse -q --verify refs/heads/fin
 }
@@ -367,7 +369,7 @@ merged() { set_prs "$1" "[{\"headRefName\":\"$2\",\"state\":\"MERGED\",\"headRef
     {\"headRefName\":\"bare\",\"state\":\"CLOSED\",\"headRefOid\":\"$(git -C "$main" rev-parse bare)\",\"number\":2}]"
   run gwclean --yes
   [ "$status" -eq 0 ]
-  [[ "$output" == *"2 removed, 0 kept"* ]]
+  assert_output --partial "2 removed, 0 kept"
   [ ! -d "$wt" ]
   run git -C "$main" rev-parse -q --verify refs/heads/fin
   [ "$status" -ne 0 ]
@@ -383,7 +385,7 @@ merged() { set_prs "$1" "[{\"headRefName\":\"$2\",\"state\":\"MERGED\",\"headRef
   wt2=$(add_worktree "$main" pushed-only --push)
   run gwclean --yes
   [ "$status" -eq 0 ]
-  [[ "$output" == *"0 removed, 0 kept"* ]]
+  assert_output --partial "0 removed, 0 kept"
   [ -d "$wt" ]
   [ -d "$wt2" ]
 }
@@ -394,7 +396,7 @@ merged() { set_prs "$1" "[{\"headRefName\":\"$2\",\"state\":\"MERGED\",\"headRef
   merged "$main" fin "$(git -C "$wt" rev-parse HEAD)"
   touch "$wt/notes.txt"
   run gwclean --yes
-  [[ "$output" == *"keep    personal/app $wt fin (local changes)"* ]]
+  assert_output --partial "keep    personal/app $wt fin (local changes)"
   [ -f "$wt/notes.txt" ]
 }
 
@@ -404,7 +406,7 @@ merged() { set_prs "$1" "[{\"headRefName\":\"$2\",\"state\":\"MERGED\",\"headRef
   merged "$main" fin "$(git -C "$wt" rev-parse HEAD)"
   git -C "$wt" commit -q --allow-empty -m more
   run gwclean --yes
-  [[ "$output" == *"0 removed"* ]]
+  assert_output --partial "0 removed"
   [ -d "$wt" ]
   [ "$(item_for "$wt" | jq -r .state)" = orphaned ]
 }
@@ -415,7 +417,7 @@ merged() { set_prs "$1" "[{\"headRefName\":\"$2\",\"state\":\"MERGED\",\"headRef
   merged "$main" fin "$(git -C "$wt" rev-parse HEAD)"
   git -C "$main" worktree lock "$wt"
   run gwclean --yes
-  [[ "$output" == *"1 removed"* ]]
+  assert_output --partial "1 removed"
   [ ! -d "$wt" ]
 }
 

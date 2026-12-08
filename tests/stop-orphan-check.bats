@@ -1,3 +1,5 @@
+load assert
+
 setup() {
   load helpers
   setup_env
@@ -11,7 +13,7 @@ hook() { jq -cn --arg cwd "$1" --argjson active "${2:-false}" '{cwd: $cwd, stop_
   run hook "$wt"
   [ "$status" -eq 0 ]
   [ "$(jq -r .decision <<<"$output")" = block ]
-  [[ "$(jq -r .reason <<<"$output")" == "gws: worktree-feat: orphaned (never pushed)."* ]]
+  assert_regex "$(jq -r .reason <<<"$output")" '^gws: worktree-feat: orphaned \(never pushed\)\.'
   run hook "$wt"
   [ -z "$output" ]
 }
@@ -42,8 +44,8 @@ hook() { jq -cn --arg cwd "$1" --argjson active "${2:-false}" '{cwd: $cwd, stop_
   [ "$status" -eq 0 ]
   [ "$(jq -r .decision <<<"$output")" = block ]
   reason=$(jq -r .reason <<<"$output")
-  [[ "$reason" == "gws: worktree-feat: tracked"*", but 2 commit(s) at HEAD are on no remote. Push them"* ]]
-  [[ "$reason" == *"only if Tara asked"* ]]
+  assert_regex "$reason" '^gws: worktree-feat: tracked.*, but 2 commit\(s\) at HEAD are on no remote\. Push them'
+  assert_regex "$reason" 'only if Tara asked'
   run hook "$wt"
   [ -z "$output" ]
 }
@@ -55,7 +57,7 @@ hook() { jq -cn --arg cwd "$1" --argjson active "${2:-false}" '{cwd: $cwd, stop_
   git -C "$wt" commit -q --allow-empty -m more
   run hook "$wt"
   [ "$(jq -r .decision <<<"$output")" = block ]
-  [[ "$(jq -r .reason <<<"$output")" == "gws: worktree-7-feat: tracked"*"if the branch has no PR yet, open one."* ]]
+  assert_regex "$(jq -r .reason <<<"$output")" '^gws: worktree-7-feat: tracked.*if the branch has no PR yet, open one\.'
 }
 
 @test "the orphan message no longer offers staying local as a peer option" {
@@ -63,8 +65,8 @@ hook() { jq -cn --arg cwd "$1" --argjson active "${2:-false}" '{cwd: $cwd, stop_
   wt=$(add_worktree "$main" worktree-feat)
   run hook "$wt"
   reason=$(jq -r .reason <<<"$output")
-  [[ "$reason" != *"tell Tara why"* ]]
-  [[ "$reason" == *"Leave it unpushed only if Tara asked for that"* ]]
+  refute_regex "$reason" 'tell Tara why'
+  assert_regex "$reason" 'Leave it unpushed only if Tara asked for that'
 }
 
 @test "passes when nothing is at risk (no commits off the remotes)" {

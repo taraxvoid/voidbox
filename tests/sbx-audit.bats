@@ -2,6 +2,8 @@
 # arguments (one per line), so this runs anywhere, macOS included. The real-bwrap
 # counterpart is sbx-audit-real.bats.
 
+load assert
+
 setup() {
   export HOME=$BATS_TEST_TMPDIR/home
   mkdir -p "$HOME"
@@ -71,19 +73,19 @@ has_seq() {
   run "$sbx" --audit "$tree" true
   [ "$status" -eq 0 ]
   has_seq "$FAKE_LOG/bwrap" --unshare-all
-  ! grep -qxF -- '--share-net' "$FAKE_LOG/bwrap"
+  refute grep -qxF -- '--share-net' "$FAKE_LOG/bwrap"
 }
 
 @test "HOME is a fresh tmpfs, never a persistent bind" {
   run "$sbx" --audit "$tree" true
   has_seq "$FAKE_LOG/bwrap" --size 268435456 --tmpfs "$HOME"
-  ! grep -qF -- '/.local/share/sbx/home' "$FAKE_LOG/bwrap"
+  refute grep -qF -- '/.local/share/sbx/home' "$FAKE_LOG/bwrap"
 }
 
 @test "the toolchain (mise dir) is read-only" {
   run "$sbx" --audit "$tree" true
   has_seq "$FAKE_LOG/bwrap" --ro-bind "$HOME/.local/share/sbx/mise" "$HOME/.local/share/mise"
-  ! has_seq "$FAKE_LOG/bwrap" --bind "$HOME/.local/share/sbx/mise" "$HOME/.local/share/mise"
+  refute has_seq "$FAKE_LOG/bwrap" --bind "$HOME/.local/share/sbx/mise" "$HOME/.local/share/mise"
 }
 
 @test "--audit copies TREE (read-only bind) into a size-limited tmpfs at /work" {
@@ -92,7 +94,7 @@ has_seq() {
   has_seq "$FAKE_LOG/bwrap" --size 1073741824 --tmpfs /work
   has_seq "$FAKE_LOG/bwrap" --chdir /work
   # the tree itself is never bound writable
-  ! has_seq "$FAKE_LOG/bwrap" --bind "$tree" /work
+  refute has_seq "$FAKE_LOG/bwrap" --bind "$tree" /work
   grep -qxF -- 'cp -a /run/sbx-tree/. /work/ && cd /work && exec "$@"' "$FAKE_LOG/bwrap"
   grep -qxF -- 'echo' "$FAKE_LOG/bwrap"
 }
@@ -107,8 +109,8 @@ has_seq() {
   [ "$status" -eq 0 ]
   has_seq "$FAKE_LOG/bwrap" --bind "$tree" /work
   has_seq "$FAKE_LOG/bwrap" --chdir /work
-  ! grep -qxF -- '/run/sbx-tree' "$FAKE_LOG/bwrap"
-  ! grep -qxF -- '--share-net' "$FAKE_LOG/bwrap"
+  refute grep -qxF -- '/run/sbx-tree' "$FAKE_LOG/bwrap"
+  refute grep -qxF -- '--share-net' "$FAKE_LOG/bwrap"
   grep -qxF -- 'MemoryMax=2G' "$FAKE_LOG/systemd-run"
 }
 
@@ -134,21 +136,21 @@ has_seq() {
 @test "refuses on the srt backend" {
   SBX_BACKEND=srt run "$sbx" --audit "$tree" true
   [ "$status" -ne 0 ]
-  [[ "$output" == *"bwrap"* ]]
+  assert_output --partial "bwrap"
   [ ! -e "$FAKE_LOG/bwrap" ]
 }
 
 @test "refuses combined with --rw-git" {
   run "$sbx" --rw-git --audit "$tree" true
   [ "$status" -ne 0 ]
-  [[ "$output" == *"--rw-git"* ]]
+  assert_output --partial -- "--rw-git"
   [ ! -e "$FAKE_LOG/bwrap" ]
 }
 
 @test "refuses when the scope limits cannot be applied" {
   FAKE_PROBE_STATUS=1 run "$sbx" --audit "$tree" true
   [ "$status" -ne 0 ]
-  [[ "$output" == *"limits"* ]]
+  assert_output --partial "limits"
   [ ! -e "$FAKE_LOG/bwrap" ]
 }
 
@@ -158,7 +160,7 @@ has_seq() {
   ln -s "$BATS_TEST_DIRNAME/fake-sbx/bwrap" "$BATS_TEST_TMPDIR/nosd/bwrap"
   PATH=$BATS_TEST_TMPDIR/nosd:/usr/bin:/bin run "$sbx" --audit "$tree" true
   [ "$status" -ne 0 ]
-  [[ "$output" == *"systemd-run"* ]]
+  assert_output --partial "systemd-run"
   [ ! -e "$FAKE_LOG/bwrap" ]
 }
 

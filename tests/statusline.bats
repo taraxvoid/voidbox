@@ -1,3 +1,5 @@
+load assert
+
 setup() {
   load helpers
   setup_env
@@ -50,7 +52,7 @@ cache() { # cache <path> <state> <reason> <pr|null> <issue|null> <orphans>
   main=$(make_repo personal/app)
   cache /elsewhere tracked "" null null 2
   touch -t 202001010000 "$GWS_CACHE"
-  [[ "$(line "$main")" =~ ^"app (main) - scan "[0-9]+"d old"$ ]]
+  assert_regex "$(line "$main")" '^app \(main\) - scan [0-9]+d old$'
 }
 
 @test "empty cache file does not break the line" {

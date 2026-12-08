@@ -1,3 +1,5 @@
+load assert
+
 setup() {
   load helpers
   setup_env
@@ -53,7 +55,7 @@ setup() {
   mkdir "$HOME/.dotfiles"
   run "$repo/install.sh" --link-only
   [ "$status" -eq 1 ]
-  [[ "$output" == *"not a symlink"* ]]
+  assert_output --partial "not a symlink"
 }
 
 @test "cleanup-worktrees skips the worktree ~/.dotfiles points at" {
@@ -63,8 +65,8 @@ setup() {
   printf '[{"headRefName":"worktree-feat","state":"MERGED","headRefOid":"%s"}]\n' "$head" >"$FAKE_GH/dotfiles/prs.json"
   ln -s "$wt" "$HOME/.dotfiles"
   run cleanup-worktrees.sh -n "$repo"
-  [[ "$output" == *"~/.dotfiles points here"* ]]
+  assert_output --partial "~/.dotfiles points here"
   rm "$HOME/.dotfiles"
   run cleanup-worktrees.sh -n "$repo"
-  [[ "$output" == *"would remove $wt"* ]]
+  assert_output --partial "would remove $wt"
 }
