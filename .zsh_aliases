@@ -1235,6 +1235,17 @@ gdv() {
   [[ -t 1 ]] && color=1
   _gd_show $color '{owner}/{repo}' $id | _page
 }
+# Not defined where the GNU debugger is installed, so it keeps its name.
+#: gdb [env] -- open the repo's deployments page (or one environment's) in the browser
+unalias gdb 2>/dev/null
+if (( ! $+commands[gdb] )); then
+  gdb() {
+    local url opener=open
+    (( $+commands[xdg-open] )) && opener=xdg-open
+    url=$(gh repo view --json url -q .url) || return
+    $opener "$url/deployments${1:+/${1// /%20}}"
+  }
+fi
 # Deployment reviews (environments with required reviewers): gds picks one and
 # offers actions, gdp lists them, gda/gdx approve or reject (several at once).
 # _gdr_rows [run...]: one TSV row per environment waiting on a review, for the
@@ -1517,8 +1528,6 @@ nsa() { _ns approve "$@" }
 nsd() { _ns reject "$@" }
 
 # Repo
-#: gbw [path] -- open the repo (or a file in it) in the browser
-alias gbw="gh browse"
 # gcl <repo> [gh clone args]: clone into ~/projects/<tier>/<name> and cd there,
 # so the tier's mise trust and sbx rules apply from the start. The tier comes
 # from the owner: your own login is personal, owners listed in _gcl_tiers map to
@@ -1914,12 +1923,12 @@ gwr() {
 
 # fzf pickers: these run their usual command when given args and fall back to an
 # fzf picker when called bare (like gwo and gwr). `gh issue` needs a number, so
-# bare giv/giw/gie/gix/gic use the current worktree-<N>-<slug> branch's issue
+# bare giv/gib/gie/gix/gic use the current worktree-<N>-<slug> branch's issue
 # N, else (or with -p/--pick) pick an open issue first. gix (close) always asks
 # first, even with an explicit number, unless given -y/--yes. gh already prompts on
 # its own for `gh run view/cancel/download/rerun` and `gh workflow run`.
 # (gid, `gh issue develop`, is gone: gwc starts an issue in a worktree instead.)
-unalias giv giw gie gix gic gicm gid gco 2>/dev/null
+unalias giv giw gib gie gix gic gicm gid gco 2>/dev/null
 _gi() { # _gi "<gh issue subcommand + flags>" [args...]
   local sub=$1 n; shift
   if [[ ${1:-} == (-p|--pick) ]]; then
@@ -1937,8 +1946,8 @@ _gi() { # _gi "<gh issue subcommand + flags>" [args...]
 }
 #: giv [issue] -- view an issue; bare, this branch's issue, else pick one
 giv() { _gi view "$@" }
-#: giw [issue] -- open an issue in the browser; bare, this branch's issue, else pick one
-giw() { _gi "view --web" "$@" }
+#: gib [issue] -- open an issue in the browser; bare, this branch's issue, else pick one
+gib() { _gi "view --web" "$@" }
 #: gie [issue] -- edit an issue; bare, this branch's issue, else pick one
 gie() { _gi edit "$@" }
 #: gix [issue] -- close an issue (always confirms, -y skips); bare, this branch's issue, else pick, tab for several

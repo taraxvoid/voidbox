@@ -520,6 +520,22 @@ zm() {
   [[ "$output" == *picker* ]]
 }
 
+@test "gib opens a given issue or this branch's in the browser" {
+  run zb 'gib 7; gib; cat "$HOME/gh-calls"'
+  [[ "$output" == *"gh issue view --web 7"* ]]
+  [[ "$output" == *"gh issue view --web 12"* ]]
+}
+
+@test "gdb opens the deployments page, or one environment's" {
+  run zsh -fc 'source "$0"
+    (( $+functions[gdb] )) || { print no-gdb; exit }
+    gh() { print https://github.com/o/r }
+    open() { print -r -- "$1" }; xdg-open() { open "$@" }
+    gdb; gdb "my env"' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  [[ $output == no-gdb ]] && skip "the GNU debugger is installed"
+  [ "$output" = $'https://github.com/o/r/deployments\nhttps://github.com/o/r/deployments/my%20env' ]
+}
+
 @test "gix always asks before closing (branch issue or a number), -y skips it" {
   run zb 'gix </dev/null'
   [ "$status" -eq 1 ]
