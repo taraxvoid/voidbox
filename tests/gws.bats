@@ -596,3 +596,46 @@ squash() {
   [[ "$output" == *"PR failed personal/app $wt plain"* ]]
   [[ "$output" == *"0 pushed, 0 PRs opened, 1 failed"* ]]
 }
+
+@test "gwclean judges nothing in main when the fetch fails" {
+  export GWS_MIN_AGE=0
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" feat)
+  squash "$main" "$wt"
+  git -C "$main" remote set-url origin "$BATS_TEST_TMPDIR/gone.git"
+  run gwclean
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"would remove personal/app $wt"* ]]
+  [ "$(item_for "$wt" | jq -c '[.state, .in_base]')" = '["orphaned",null]' ]
+}
+
+@test "gwclean --push pushes a branch whose tip only another remote branch has" {
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" feat --push)
+  git -C "$wt" commit -q --allow-empty -m more
+  git -C "$wt" push -q origin feat:refs/heads/other
+  run gwclean --push
+  [[ "$output" == *"would push personal/app $wt feat"* ]]
+  run gwclean --push -y
+  [[ "$output" == *"1 pushed, 0 PRs opened, 0 failed"* ]]
+  git -C "$main" fetch -q origin
+  [ "$(git -C "$main" rev-parse origin/feat)" = "$(git -C "$wt" rev-parse HEAD)" ]
+}
+
+@test "gwclean --create-pr retries a PR that failed after its push" {
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" plain)
+  git -C "$main" worktree remove "$wt"
+  touch "$FAKE_GH/app/create-fail"
+  run gwclean --create-pr -y
+  [[ "$output" == *"pushed  personal/app (no worktree) plain"* ]]
+  [[ "$output" == *"PR failed personal/app (no worktree) plain"* ]]
+  rm "$FAKE_GH/app/create-fail"
+  run gwclean --create-pr
+  [[ "$output" == *"would open PR personal/app (no worktree) plain into main"* ]]
+  [[ "$output" != *"would push"* ]]
+  run gwclean --create-pr -y
+  [[ "$output" == *"0 pushed, 1 PRs opened, 0 failed"* ]]
+  run gwclean --create-pr
+  [[ "$output" != *"would open PR"* ]]
+}

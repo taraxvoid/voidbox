@@ -14,8 +14,9 @@
 #
 # gwclean [--push] [--create-pr] [--yes] lists (or removes) the done items.
 #
-# An item is a non-main worktree, or a local branch with commits on no remote
-# and no worktree, in any repo at $GWS_ROOTS/*/* (default ~/projects/*/*).
+# An item is a non-main worktree, or a local branch with no worktree and with
+# commits on no remote (or one gwclean pushed but could not open a PR for), in
+# any repo at $GWS_ROOTS/*/* (default ~/projects/*/*).
 #   done      a merged or closed PR has this HEAD, or the branch is clean and
 #             everything it changes is already in origin's default branch (its
 #             worktree, if any, made over $GWS_MIN_AGE seconds ago, default a day;
@@ -80,18 +81,14 @@ default_base() { # <main>: origin's default branch as a remote ref (origin/main)
 # contained <main> <base> <head>: is everything head changes already in base?
 # True when head is an ancestor of base, or merging head into base would leave
 # base's tree unchanged (squash, rebase and cherry-pick merges, empty branches).
+# Git before 2.38 has no merge-tree --write-tree, so only ancestry counts there:
+# a patch-equivalent commit in base proves nothing if base reverted it later.
 contained() {
-  local tree rc=0 out
+  local tree
   if git -C "$1" merge-base --is-ancestor "$3" "$2" 2>/dev/null; then return 0; fi
-  tree=$(git -C "$1" merge-tree --write-tree --no-messages "$2" "$3" 2>/dev/null) || rc=$?
-  case $rc in
-    0) [ "$tree" = "$(git -C "$1" rev-parse "$2^{tree}")" ] ;;
-    1) return 1 ;; # conflicts: head changes something base changed differently
-    *) # git before 2.38 has no --write-tree: every commit patch-equivalent to one in base
-      out=$(git -C "$1" cherry "$2" "$3" 2>/dev/null) || return 1
-      ! printf '%s\n' "$out" | grep -q '^+'
-      ;;
-  esac
+  # exit 1 is a conflict: head changes something base changed differently
+  tree=$(git -C "$1" merge-tree --write-tree --no-messages "$2" "$3" 2>/dev/null) || return 1
+  [ "$tree" = "$(git -C "$1" rev-parse "$2^{tree}")" ]
 }
 
 # classify <main> <repo> <path> <branch> <head> <prs-json> [base]: print one item.
@@ -176,9 +173,10 @@ scan_repo() {
   fi
   base=$(default_base "$main")
   if [ "${GWS_FETCH:-0}" = 1 ] && [ -n "$base" ]; then
-    # gwclean judges "already in base" against the current base, not a stale one
+    # gwclean judges "already in base" against the current base, not a stale one;
+    # when the fetch fails, nothing is judged in base
     git -C "$main" fetch -q --no-tags origin "+refs/heads/${base#origin/}:refs/remotes/$base" \
-      </dev/null >/dev/null 2>&1 || true
+      </dev/null >/dev/null 2>&1 || base=
   fi
   if ! prs=$(cd "$main" && gh pr list --state all --limit 200 \
     --json headRefName,state,headRefOid,number 2>/dev/null); then
@@ -202,7 +200,8 @@ scan_repo() {
   while IFS=$'\t' read -r -u 3 branch head; do
     [ -n "$branch" ] || continue
     if printf '%s\n' "$checked_out" | grep -qxF -- "$branch"; then continue; fi
-    [ "$(git -C "$main" rev-list --count "$head" --not --remotes)" != 0 ] || continue
+    if [ "$(git -C "$main" rev-list --count "$head" --not --remotes)" = 0 ] &&
+      ! pending_pr has "$repo" "$branch"; then continue; fi
     classify "$main" "$repo" "" "$branch" "$head" "$prs" "$base"
   done 3<<<"$branches"
 }
@@ -212,6 +211,23 @@ discover() { # print each main checkout under the roots, NUL-separated
   for d in "$roots"/*/*/; do
     if [ -d "$d.git" ]; then printf '%s\0' "${d%/}"; fi
   done
+}
+
+# pending_pr has|add|drop <repo> <branch>: branches gwclean pushed but could not
+# open a PR for. A fully pushed branch is otherwise not scanned, so without this
+# a rerun of gwclean --create-pr would never retry it.
+pending_pr() {
+  local f=$cache.pending-pr line=$2$'\t'$3
+  case $1 in
+    has) [ -s "$f" ] && grep -qxF -- "$line" "$f" ;;
+    add) pending_pr has "$2" "$3" || printf '%s\n' "$line" >>"$f" ;;
+    drop)
+      if pending_pr has "$2" "$3"; then
+        { grep -vxF -- "$line" "$f" || true; } >"$f.tmp"
+        mv "$f.tmp" "$f"
+      fi
+      ;;
+  esac
 }
 
 scan_all() { # scan every repo in parallel and write the cache atomically
@@ -287,7 +303,7 @@ $body}"
 # work not in base and open PRs for them. Without yes, only say what it would do.
 clean() {
   local yes=$1 push=$2 pr=$3 repo path branch head lc main cur what
-  local removed=0 kept=0 wts=0 brs=0 pushed=0 opened=0 failed=0 remote unpushed issue base dirty
+  local removed=0 kept=0 wts=0 brs=0 pushed=0 opened=0 failed=0 remote issue base dirty
   local need note url n
   export GWS_FETCH=1
   scan_all
@@ -323,13 +339,14 @@ clean() {
     # -D: a squash or rebase merge leaves the branch unmerged as far as git knows;
     # the scan proved a merged/closed PR has exactly this head, or base has its content
     git -C "$main" branch -q -D "$branch"
+    pending_pr drop "$repo" "$branch"
     echo "removed $repo $what $branch"
     removed=$((removed + 1))
   done 3< <(jq -r '.items[] | select(.state == "done")
     | [.repo, .path, .branch, .head, (.local_changes | tostring)] | join("\u001f")' "$cache")
 
   if [ "$push" = 1 ] || [ "$pr" = 1 ]; then
-    while IFS=$'\037' read -r -u 3 repo path branch remote unpushed issue base dirty; do
+    while IFS=$'\037' read -r -u 3 repo path branch remote issue base dirty; do
       main=$roots/$repo
       what=${path:-"(no worktree)"}
       note=''
@@ -337,8 +354,11 @@ clean() {
       case $branch in main | master | "${base#origin/}")
         echo "skip    $repo $what $branch (the default branch)"; continue ;;
       esac
+      # push unless origin/<branch> itself has the tip (another remote branch
+      # having it does not update this one)
       need=0
-      if [ "$remote" = false ] || [ "$unpushed" -gt 0 ]; then need=1; fi
+      if [ "$remote" = false ] || ! git -C "$main" merge-base --is-ancestor \
+        "refs/heads/$branch" "refs/remotes/origin/$branch" 2>/dev/null; then need=1; fi
       if [ "$need" = 1 ]; then
         if [ "$yes" = 0 ]; then
           echo "would push $repo $what $branch$note"
@@ -361,11 +381,13 @@ clean() {
       fi
       if url=$(create_pr "$main" "$branch" "$base" "$issue"); then
         echo "opened  $repo $what $branch: $url"; opened=$((opened + 1))
+        pending_pr drop "$repo" "$branch"
       else
         echo "PR failed $repo $what $branch"; failed=$((failed + 1))
+        pending_pr add "$repo" "$branch"
       fi
     done 3< <(jq -r '.items[] | select(.state == "orphaned" and .branch != "" and .in_base == false)
-      | [.repo, .path, .branch, (.remote | tostring), (.unpushed | tostring),
+      | [.repo, .path, .branch, (.remote | tostring),
          (.issue // "" | tostring), (.base // ""), (.dirty | tostring)] | join("\u001f")' "$cache")
   fi
 
