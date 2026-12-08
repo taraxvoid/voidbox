@@ -1183,6 +1183,17 @@ gdv() {
   [[ -t 1 ]] && color=1
   _gd_show $color '{owner}/{repo}' $id | _page
 }
+# Not defined where the GNU debugger is installed, so it keeps its name.
+#: gdb [env] -- open the repo's deployments page (or one environment's) in the browser
+unalias gdb 2>/dev/null
+if (( ! $+commands[gdb] )); then
+  gdb() {
+    local url opener=open
+    (( $+commands[xdg-open] )) && opener=xdg-open
+    url=$(gh repo view --json url -q .url) || return
+    $opener "$url/deployments${1:+/${1// /%20}}"
+  }
+fi
 # Deployment reviews (environments with required reviewers): gds picks one and
 # offers actions, gdp lists them, gda/gdx approve or reject (several at once).
 # _gdr_rows [run...]: one TSV row per environment waiting on a review, for the
@@ -1465,8 +1476,6 @@ nsa() { _ns approve "$@" }
 nsd() { _ns reject "$@" }
 
 # Repo
-#: gbw [path] -- open the repo (or a file in it) in the browser
-alias gbw="gh browse"
 # gcl <repo> [gh clone args]: clone into ~/projects/<tier>/<name> and cd there,
 # so the tier's mise trust and sbx rules apply from the start. The tier comes
 # from the owner: your own login is personal, owners listed in _gcl_tiers map to
