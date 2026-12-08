@@ -1,6 +1,8 @@
 # The zsh-style up/down widgets in .zshrc. ZLE is not available in a script, so
 # the widget function is extracted and run with a stub `zle` and a fake atuin.
 
+load assert
+
 setup() {
   zshrc=$BATS_TEST_DIRNAME/../.zshrc
   mkdir -p "$BATS_TEST_TMPDIR/bin"
@@ -38,8 +40,9 @@ nav() {
   run nav "git s" up
   [ "$status" -eq 0 ]
   run grep -F -- '--cmd-only --print0' "$ATUIN_LOG"
-  [[ $output == *"--search-mode prefix"* && $output == *"--filter-mode directory"* ]]
-  [[ $output == *"-- git s" ]]
+  assert_output --partial -- "--search-mode prefix"
+  assert_output --partial -- "--filter-mode directory"
+  assert_output --regexp -- '-- git s$'
 }
 
 @test "up walks matches newest first without duplicates, down walks back and restores the prefix" {

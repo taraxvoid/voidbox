@@ -1,4 +1,6 @@
 # uv/bun dirs in .zshenv: moved into sandbox-only caches only inside Claude's sandbox
+load assert
+
 setup() {
   command -v zsh >/dev/null || skip "zsh not installed"
   export HOME=$BATS_TEST_TMPDIR/home

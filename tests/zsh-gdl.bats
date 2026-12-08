@@ -1,4 +1,6 @@
 # gdl/gde/gdv from .zsh_aliases, with gh stubbed to filter canned GraphQL JSON
+load assert
+
 setup() {
   command -v zsh >/dev/null || skip "zsh not installed"
   export JSON='{"data":{"repository":{"deployments":{"nodes":[
@@ -15,16 +17,16 @@ d() {
 @test "gdl lists deployments with lowercase state" {
   run d gdl
   [ "$status" -eq 0 ]
-  [[ "$output" == *"9"*"prod"*"in_progress"* ]]
-  [[ "$output" == *"8"*"staging"*"none"* ]]
-  [[ "$output" == *"7"*"prod"*"success"* ]]
+  assert_output --regexp '9.*prod.*in_progress'
+  assert_output --regexp '8.*staging.*none'
+  assert_output --regexp '7.*prod.*success'
 }
 
 @test "gde shows only the latest deployment per environment" {
   run d gde
   [ "$status" -eq 0 ]
-  [[ "$output" == *"in_progress"* ]]
-  [[ "$output" != *"def5678"* ]]
+  assert_output --partial "in_progress"
+  refute_output --partial "def5678"
 }
 
 @test "gdl does not claim there are none when gh fails" {
@@ -41,16 +43,16 @@ d() {
 @test "gdl -l prints the table off a terminal" {
   run d 'gdl -l prod'
   [ "$status" -eq 0 ]
-  [[ "$output" == ID*ENV*STATE* ]]
+  assert_output --regexp '^ID.*ENV.*STATE'
 }
 
 @test "gdl -l aligns columns and leaves color off a terminal" {
   run d 'gdl -l'
   [ "$status" -eq 0 ]
-  [[ "$output" != *$'\e'* ]]
-  [[ "$output" != *$'\t'* ]]
-  [[ "${lines[1]}" == "9   prod     main"* ]]
-  [[ "${lines[2]}" == "8   staging  main"* ]]
+  refute_output --partial $'\e'
+  refute_output --partial $'\t'
+  assert_line --index 1 --regexp '^9   prod     main'
+  assert_line --index 2 --regexp '^8   staging  main'
 }
 
 @test "gdv with an id prints a summary, then the history oldest first" {
@@ -64,9 +66,9 @@ d() {
       esac }
     source "$0"; gdv 42' "$BATS_TEST_DIRNAME/../.zsh_aliases"
   [ "$status" -eq 0 ]
-  [[ "$output" != *$'\e'* ]]
-  [[ "${lines[0]}" == "deployment 42  prod  main @ abc1234  by me" ]]
-  [[ "$output" == *"state    success  after 12m30s"* ]]
+  refute_output --partial $'\e'
+  assert_line --index 0 "deployment 42  prod  main @ abc1234  by me"
+  assert_output --partial "state    success  after 12m30s"
   [ "$(grep -c 'https://x/run/1' <<<"$output")" -eq 1 ]
-  [[ "$output" == *"10:00:05  +5s"*"in_progress"*"10:12:30  +12m30s  success     done"* ]]
+  assert_output --regexp '10:00:05  \+5s.*in_progress.*10:12:30  \+12m30s  success     done'
 }

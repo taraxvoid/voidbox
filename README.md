@@ -123,6 +123,11 @@ Private hosts and other accounts go in the untracked `~/.ssh/config.local`, whic
 includes. `scripts/check-private-strings.sh` fails a commit whose staged changes add any
 string listed in the untracked `~/.config/dotfiles/private-strings` (one per line,
 case-insensitive); it is local-only, since CI cannot have the list without publishing it.
+The bats tests assert with bats-assert and bats-support, vendored under `tests/lib`
+and loaded by `tests/assert.bash` (bump them by hand; Renovate cannot see them).
+`scripts/check-bats-asserts.sh` (pre-commit and CI) rejects a bare `[[ ... ]]` or
+`! cmd` line in `tests/*.bats`: macOS's bash 3.2 ignores a failing `[[ ]]` there, and
+`! cmd` never fails a test in any bash.
 `.github/workflows/ci.yml` runs the same tools (installed from `mise.toml` by
 `jdx/mise-action`) plus a full-history gitleaks scan and the bats tests. Its
 install job runs `scripts/smoke-install.sh` in a clean Debian container:

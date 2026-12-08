@@ -1,4 +1,6 @@
 # gwc, gpo and the gwl/gwo rows from .zsh_aliases, run in zsh with gh and the worktree hook stubbed
+load assert
+
 setup() {
   load helpers
   setup_env
@@ -35,7 +37,7 @@ z() {
   GH_TITLE='Fix: the "sbx" sandbox, again!!' run z 'gwc 42 && print -r -- $PWD'
   [ "$status" -eq 0 ]
   [ "$(jq -r .name "$HOME/hook-input")" = "42-fix-the-sbx-sandbox-again" ]
-  [[ "$output" == *"$HOME/worktrees/personal/app/42-fix-the-sbx-sandbox-again" ]]
+  assert_output --regexp "$(re_quote "$HOME/worktrees/personal/app/42-fix-the-sbx-sandbox-again")\$"
 }
 
 @test "gwc caps the slug at 40 chars without a trailing dash" {
@@ -55,15 +57,15 @@ z() {
 @test "gpo asks before checking out someone else's PR in a trusted tree, default no" {
   GIT_TOP=$HOME/projects/personal/app GH_AUTHOR=stranger run z 'gpo 5 </dev/null'
   [ "$status" -eq 1 ]
-  [[ "$output" == *"#5 is by stranger"* ]]
-  [[ "$output" != *"checked out"* ]]
+  assert_output --partial "#5 is by stranger"
+  refute_output --partial "checked out"
 }
 
 @test "gpo checks out your own PR, or any PR outside the trusted tiers, without asking" {
   GIT_TOP=$HOME/projects/personal/app GH_AUTHOR=me run z 'gpo 5'
-  [[ "$output" == *"checked out 5"* ]]
+  assert_output --partial "checked out 5"
   GIT_TOP=$HOME/projects/untrusted/app GH_AUTHOR=stranger run z 'gpo 5'
-  [[ "$output" == *"checked out 5"* ]]
+  assert_output --partial "checked out 5"
 }
 
 @test "every entry in the gps action menu runs something" {
@@ -88,9 +90,9 @@ z() {
 
 @test "bare gpo checks out the PR picked in the gps picker, no action menu" {
   GIT_TOP=$HOME/projects/untrusted/app run z '_gh_pr_pick() { print -u2 "prompt: $1"; print 5 }; _gh_pr_act() { print menu }; gpo'
-  [[ "$output" == *"prompt: PR checkout> "* ]]
-  [[ "$output" == *"checked out 5"* ]]
-  [[ "$output" != *menu* ]]
+  assert_output --partial "prompt: PR checkout> "
+  assert_output --partial "checked out 5"
+  refute_output --partial "menu"
 }
 
 @test "_gh_pr_pick prints the picked PR number, yours sorted first" {
@@ -117,7 +119,7 @@ z() {
   [ "$status" -eq 0 ]
   [ "$(grep -c '2 open threads' <<<"$output")" -eq 1 ]
   [ "$(grep -c 'open thread' <<<"$output")" -eq 1 ]
-  [[ "$output" == *"#8"* ]]
+  assert_output --partial "#8"
 }
 
 @test "_gw_rows feeds gwl and gwo: path and branch, then gwl's colored row" {
@@ -130,10 +132,10 @@ z() {
   run zsh -fc 'gh() { return 1 }; source "$0"; _gw_rows' "$BATS_TEST_DIRNAME/../.zsh_aliases"
   [ "$status" -eq 0 ]
   wt=$(pwd -P)
-  [[ "${lines[1]}" == "$wt"$'\t'feat$'\t'"* "*feat*"1 dirty"*"no PR"* ]]
+  assert_line --index 1 --regexp "^$(re_quote "$wt")"$'\tfeat\t''\* .*feat.*1 dirty.*no PR'
   run zsh -fc 'gh() { return 1 }; source "$0"; gwl' "$BATS_TEST_DIRNAME/../.zsh_aliases"
-  [[ "${lines[1]}" == "* "*feat* ]]
-  [[ "${lines[1]}" != *$'\t'* ]]
+  assert_line --index 1 --regexp '^\* .*feat'
+  refute_line --index 1 --partial $'\t'
 }
 
 # gwl_cache_repo: a repo with one worktree on branch feat, cwd inside it
@@ -159,13 +161,13 @@ gwl_gh_stub='gh() {
   gwl_cache_repo
   run zsh -fc "$gwl_gh_stub"'; source "$0"; gwl; wc -l <"$GWL_CALLS"' "$BATS_TEST_DIRNAME/../.zsh_aliases"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"#7"*draft* ]]
-  [[ "${lines[${#lines[@]}-1]}" -eq 2 ]]
+  assert_output --regexp '#7.*draft'
+  assert_equal "${lines[${#lines[@]}-1]}" 2
   run zsh -fc "$gwl_gh_stub"'; source "$0"; gwl; wc -l <"$GWL_CALLS"' "$BATS_TEST_DIRNAME/../.zsh_aliases"
-  [[ "$output" == *"#7"*draft* ]]
-  [[ "${lines[${#lines[@]}-1]}" -eq 2 ]]
+  assert_output --regexp '#7.*draft'
+  assert_equal "${lines[${#lines[@]}-1]}" 2
   run zsh -fc "$gwl_gh_stub"'; source "$0"; gwl -r; wc -l <"$GWL_CALLS"' "$BATS_TEST_DIRNAME/../.zsh_aliases"
-  [[ "${lines[${#lines[@]}-1]}" -eq 4 ]]
+  assert_equal "${lines[${#lines[@]}-1]}" 4
 }
 
 @test "gwl serves a stale cache at once and refreshes it in the background" {
@@ -174,7 +176,7 @@ gwl_gh_stub='gh() {
   f=$(echo "$XDG_CACHE_HOME"/zsh/gwl-*.json)
   touch -t 200001010000 "$f"
   run zsh -fc "$gwl_gh_stub"'; source "$0"; gwl' "$BATS_TEST_DIRNAME/../.zsh_aliases"
-  [[ "$output" == *"#7"*draft* ]]
+  assert_output --regexp '#7.*draft'
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     [ "$(wc -l <"$GWL_CALLS")" -ge 4 ] && [ "$(find "$f" -newermt 2001-01-01 | wc -l)" -eq 1 ] && [ ! -e "$f.lock" ] && break
     sleep 0.2
@@ -187,12 +189,13 @@ gwl_gh_stub='gh() {
   gwl_cache_repo
   echo x >f
   run zsh -fc 'gh() { return 1 }; source "$0"; gwl' "$BATS_TEST_DIRNAME/../.zsh_aliases"
-  [[ "${lines[1]}" == *"1 dirty"* ]]
+  assert_line --index 1 --partial "1 dirty"
   git add f
   git -c user.name=t -c user.email=t@t commit -q -m c
   git branch -q --set-upstream-to=main
   run zsh -fc 'gh() { return 1 }; source "$0"; gwl' "$BATS_TEST_DIRNAME/../.zsh_aliases"
-  [[ "${lines[1]}" == *"ahead 1"* && "${lines[1]}" != *dirty* ]]
+  assert_line --index 1 --partial "ahead 1"
+  refute_line --index 1 --partial "dirty"
 }
 
 @test "fdsd replaces a literal string in files matching the glob, hidden ones only with --hidden" {
@@ -237,7 +240,7 @@ gwl_gh_stub='gh() {
 
 @test "re-sourcing .zsh_aliases (sz) does not trip over the fdsd alias" {
   run zsh -fc 'source "$0"; source "$0"' "$BATS_TEST_DIRNAME/../.zsh_aliases"
-  [[ "$output" != *"parse error"* ]]
+  refute_output --partial "parse error"
 }
 
 # _gh_me with a gh stub that counts its `api user` calls in $HOME/calls
@@ -330,8 +333,8 @@ NS_TWO='[{"id":"a1","packageName":"voidflow","version":"1.6.5","tag":"latest","s
 @test "nsl prints one line per staged publish with its status" {
   NS_LIST=$NS_TWO run zns nsl
   [ "$status" -eq 0 ]
-  [[ "${lines[0]}" =~ ^voidflow@1\.6\.5\ +latest\ +validating\ +2026-11-27\ 17:05$ ]]
-  [[ "${lines[1]}" == "@x/voidflow@1.6.5"*ready* ]]
+  assert_line --index 0 --regexp '^voidflow@1\.6\.5 +latest +validating +2026-11-27 17:05$'
+  assert_line --index 1 --regexp '^@x/voidflow@1\.6\.5.*ready'
 }
 
 @test "nsl says so when nothing is staged" {
@@ -357,9 +360,9 @@ NS_TWO='[{"id":"a1","packageName":"voidflow","version":"1.6.5","tag":"latest","s
 @test "nsa skips a validating publish without calling approve, and approves the rest" {
   NS_STATUS_a1=validating run zns 'nsa a1 b2'
   [ "$status" -eq 1 ]
-  [[ "$output" == *"pkg-a1@1.0.0 is still in npm's automated review"*"nsa -w"* ]]
-  [[ "$output" == *"npm stage approve b2"* ]]
-  ! grep -q "approve a1" "$HOME/npm-calls"
+  assert_output --regexp "pkg-a1@1\\.0\\.0 is still in npm's automated review.*nsa -w"
+  assert_output --partial "npm stage approve b2"
+  refute grep -q "approve a1" "$HOME/npm-calls"
 }
 
 @test "nsa -w polls until the review finishes, then approves" {
@@ -372,7 +375,7 @@ NS_TWO='[{"id":"a1","packageName":"voidflow","version":"1.6.5","tag":"latest","s
     }
     NS_WAIT_STEP=0 nsa -w a1'
   [ "$status" -eq 0 ]
-  [[ "$output" == *"waiting for npm's automated review of pkg-a1@1.0.0"* ]]
+  assert_output --partial "waiting for npm's automated review of pkg-a1@1.0.0"
   [ "$(grep -c "stage view a1" "$HOME/npm-calls")" -eq 3 ]
   [ "$(grep -c "stage approve a1" "$HOME/npm-calls")" -eq 1 ]
 }
@@ -380,8 +383,8 @@ NS_TWO='[{"id":"a1","packageName":"voidflow","version":"1.6.5","tag":"latest","s
 @test "nsa -w gives up after NS_WAIT_MAX" {
   NS_STATUS_a1=validating run zns 'NS_WAIT_STEP=1 NS_WAIT_MAX=0 nsa -w a1'
   [ "$status" -eq 1 ]
-  [[ "$output" == *"still validating after 0s, giving up"* ]]
-  ! grep -q "approve a1" "$HOME/npm-calls"
+  assert_output --partial "still validating after 0s, giving up"
+  refute grep -q "approve a1" "$HOME/npm-calls"
 }
 
 @test "nsd with no id and no terminal runs bare npm stage reject (no picker)" {
@@ -392,14 +395,14 @@ NS_TWO='[{"id":"a1","packageName":"voidflow","version":"1.6.5","tag":"latest","s
 @test "_ns_pick offers the rows from npm stage list --json and passes fzf flags" {
   NS_LIST=$NS_TWO run zns 'fzf() { print -r -- "fzf $*" >&2; head -1; }; _ns_pick -m'
   [ "$status" -eq 0 ]
-  [[ "$output" == *"fzf -m "*"--with-nth=2.."* ]]
-  [[ "$output" == *$'a1\tvoidflow@1.6.5\tlatest\tvalidating\t2026-11-27 17:05'* ]]
+  assert_output --regexp 'fzf -m .*--with-nth=2\.\.'
+  assert_output --partial $'a1\tvoidflow@1.6.5\tlatest\tvalidating\t2026-11-27 17:05'
 }
 
 @test "_ns_pick says so when nothing is staged" {
   run zns _ns_pick
   [ "$status" -eq 1 ]
-  [[ "$output" == *"No staged publishes"* ]]
+  assert_output --partial "No staged publishes"
 }
 
 # zb <code>: run code in zsh with the aliases loaded, on branch $BRANCH (default
@@ -429,15 +432,15 @@ zb() {
 @test "bare gpd pages the current branch's PR diff without a picker" {
   PR=7 run zb 'tty_gpd'
   [ "$status" -eq 0 ]
-  [[ "$output" != *picker* ]]
+  refute_output --partial "picker"
   [ "$(tail -1 "$HOME/gh-calls")" = "gh pr diff --color=always" ]
 }
 
 @test "gpd opens the picker when the branch has no PR, or with -p" {
   run zb 'tty_gpd'
-  [[ "$output" == *picker* ]]
+  assert_output --partial "picker"
   PR=7 run zb 'tty_gpd -p'
-  [[ "$output" == *picker* ]]
+  assert_output --partial "picker"
   run grep -c 'pr diff' "$HOME/gh-calls"
   [ "$output" = 0 ]
 }
@@ -445,16 +448,16 @@ zb() {
 @test "gpx asks before closing the current branch's PR, default no; -y skips it" {
   PR=7 run zb 'gpx </dev/null'
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Close #7 and delete its branch?"* ]]
+  assert_output --partial "Close #7 and delete its branch?"
   run grep -c 'pr close' "$HOME/gh-calls"
   [ "$output" = 0 ]
   PR=7 run zb 'gpx -y; cat "$HOME/gh-calls"'
-  [[ "$output" == *"gh pr close 7 --delete-branch"* ]]
+  assert_output --partial "gh pr close 7 --delete-branch"
   run zb 'gpx --yes -c bye 9; cat "$HOME/gh-calls"'
-  [[ "$output" == *"gh pr close 9 --delete-branch -c bye"* ]]
+  assert_output --partial "gh pr close 9 --delete-branch -c bye"
   run zb 'gpx -y'
   [ "$status" -eq 1 ]
-  [[ "$output" == *"no open PR"* ]]
+  assert_output --partial "no open PR"
 }
 
 # zm <code>: like zb for gpm. The branch's open PR is 7 ($STATE is its merge
@@ -479,51 +482,51 @@ zm() {
 @test "gpm enables auto-merge without asking when the repo allows it and the PR is blocked" {
   AUTO=true run zm 'gpm </dev/null; cat "$HOME/gh-calls"'
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Enabling auto-merge for #7 (merge state BLOCKED)"* ]]
-  [[ "$output" == *"gh pr merge 7 --squash --auto"* ]]
-  [[ "$output" != *"[y/N]"* ]]
+  assert_output --partial "Enabling auto-merge for #7 (merge state BLOCKED)"
+  assert_output --partial "gh pr merge 7 --squash --auto"
+  refute_output --partial "[y/N]"
   AUTO=true STATE=BEHIND run zm 'gpm -R o/r 7 </dev/null; cat "$HOME/gh-calls"'
-  [[ "$output" == *"gh pr view 7 -R o/r --json url,mergeStateStatus"* ]]
-  [[ "$output" == *"gh pr merge 7 --squash --auto -R o/r"* ]]
+  assert_output --partial "gh pr view 7 -R o/r --json url,mergeStateStatus"
+  assert_output --partial "gh pr merge 7 --squash --auto -R o/r"
 }
 
 @test "gpm falls back to a confirmed merge when auto-merge is off, the PR is mergeable, or --no-auto/--admin" {
   for case in false:BLOCKED true:CLEAN true:DIRTY; do
     AUTO=${case%:*} STATE=${case#*:} run zm 'gpm </dev/null'
     [ "$status" -eq 1 ]
-    [[ "$output" == *"Squash-merge #7?"* ]]
+    assert_output --partial "Squash-merge #7?"
     run grep -c 'pr merge' "$HOME/gh-calls"
     [ "$output" = 0 ]
   done
   AUTO=true run zm 'gpm -y --no-auto; cat "$HOME/gh-calls"'
-  [[ "$output" == *"gh pr merge 7 --squash"* ]]
-  [[ "$output" != *"--auto"* ]]
-  [[ "$output" != *mergeStateStatus* ]]
+  assert_output --partial "gh pr merge 7 --squash"
+  refute_output --partial -- "--auto"
+  refute_output --partial "mergeStateStatus"
   AUTO=true run zm 'gpm -y --admin; cat "$HOME/gh-calls"'
-  [[ "$output" == *"gh pr merge 7 --squash --admin"* ]]
-  [[ "$output" != *"--auto"* ]]
+  assert_output --partial "gh pr merge 7 --squash --admin"
+  refute_output --partial -- "--auto"
 }
 
 @test "gpm --auto passes through without asking or probing" {
   run zm 'gpm --auto; cat "$HOME/gh-calls"'
-  [[ "$output" == *"gh pr merge 7 --squash --auto"* ]]
-  [[ "$output" != *mergeStateStatus* ]]
+  assert_output --partial "gh pr merge 7 --squash --auto"
+  refute_output --partial "mergeStateStatus"
 }
 
 @test "bare giv and gic use the worktree-<N> branch's issue, else (or with -p) pick" {
   run zb 'giv; gic; cat "$HOME/gh-calls"'
-  [[ "$output" == *"gh issue view 12"* ]]
-  [[ "$output" == *"gh issue comment 12"* ]]
+  assert_output --partial "gh issue view 12"
+  assert_output --partial "gh issue comment 12"
   BRANCH=main run zb 'giv'
-  [[ "$output" == *picker* ]]
+  assert_output --partial "picker"
   run zb 'giv -p'
-  [[ "$output" == *picker* ]]
+  assert_output --partial "picker"
 }
 
 @test "gib opens a given issue or this branch's in the browser" {
   run zb 'gib 7; gib; cat "$HOME/gh-calls"'
-  [[ "$output" == *"gh issue view --web 7"* ]]
-  [[ "$output" == *"gh issue view --web 12"* ]]
+  assert_output --partial "gh issue view --web 7"
+  assert_output --partial "gh issue view --web 12"
 }
 
 @test "gdb opens the deployments page, or one environment's" {
@@ -539,41 +542,42 @@ zm() {
 @test "gix always asks before closing (branch issue or a number), -y skips it" {
   run zb 'gix </dev/null'
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Close #12"* ]]
+  assert_output --partial "Close #12"
   run zb 'gix 4 </dev/null'
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Close #4?"* ]]
+  assert_output --partial "Close #4?"
   run zb 'gix -y; gix -y 4; cat "$HOME/gh-calls"'
-  [[ "$output" == *"gh issue close 12"* ]]
-  [[ "$output" == *"gh issue close 4"* ]]
-  [[ "$output" != *"[y/N]"* ]]
+  assert_output --partial "gh issue close 12"
+  assert_output --partial "gh issue close 4"
+  refute_output --partial "[y/N]"
 }
 
 @test "gix passes the issue number to gh once, wherever it sits among the options" {
   run zb 'gix -y 4; gix -y --comment done 5; gix -y --reason completed "#6"; cat "$HOME/gh-calls"'
-  [[ "$output" == *"gh issue close 4"* ]]
-  [[ "$output" == *"gh issue close 5 --comment done"* ]]
-  [[ "$output" == *"gh issue close 6 --reason completed"* ]]
-  [[ "$output" != *"close 4 4"* && "$output" != *"close 5 5"* ]]
+  assert_output --partial "gh issue close 4"
+  assert_output --partial "gh issue close 5 --comment done"
+  assert_output --partial "gh issue close 6 --reason completed"
+  refute_output --partial "close 4 4"
+  refute_output --partial "close 5 5"
 }
 
 @test "gix confirms the issue it will close when an option precedes the number" {
   run zb 'gix --reason completed 9 </dev/null'
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Close #9?"* ]]
+  assert_output --partial "Close #9?"
 }
 
 @test "bare gix multi-selects issues, confirms them together, and closes each" {
   BRANCH=main run zb 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls" }
     fzf() { print -r -- "fzf $*" >&2; print "3\tx"; print "5\ty" }
     gix -y --reason completed; cat "$HOME/gh-calls"'
-  [[ "$output" == *"fzf --multi "* ]]
-  [[ "$output" == *"gh issue close 3 --reason completed"*"gh issue close 5 --reason completed"* ]]
+  assert_output --partial "fzf --multi "
+  assert_output --regexp 'gh issue close 3 --reason completed.*gh issue close 5 --reason completed'
   BRANCH=main run zb 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls" }
     fzf() { print "3\tx"; print "5\ty" }
     gix </dev/null'
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Close #3, #5?"* ]]
+  assert_output --partial "Close #3, #5?"
 }
 
 # zi <code>: gis with gh issue list/view answering canned issues, you are "me",
@@ -602,26 +606,26 @@ zi() {
 @test "gis -l lists issues assigned to you first, then yours, with labels and worktrees" {
   run zi 'gis -l --label bug | sed "s/\x1b\[[0-9;]*m//g"'
   [ "$status" -eq 0 ]
-  [[ "$output" == "#5 mine"*"x | assigned to you | bug | worktree"*"1 comments"*"#3 old"*"you | unassigned"*"#9 theirs"*"assigned y"* ]]
-  [[ "$(cat "$HOME/gh-calls")" == *"gh issue list --limit 100 --label bug --json"* ]]
+  assert_output --regexp '^#5 mine.*x \| assigned to you \| bug \| worktree.*1 comments.*#3 old.*you \| unassigned.*#9 theirs.*assigned y'
+  assert_regex "$(cat "$HOME/gh-calls")" 'gh issue list --limit 100 --label bug --json'
 }
 
 @test "gis N prints that issue's block; on a terminal the picker leads to the action menu" {
   run zi 'gis "#5" | sed "s/\x1b\[[0-9;]*m//g"'
-  [[ "$output" == "#5 mine"*"assigned to you"* ]]
+  assert_output --regexp '^#5 mine.*assigned to you'
   run zi 'commands[fzf]=/usr/bin/true
     functions[gis]=${functions[gis]//"[[ ! -t 1 ]]"/false}
     fzf() { if [[ $* == *issue\>* ]]; then grep "^9	"; else print "assign me"; fi }
     gis'
   [ "$status" -eq 0 ]
-  [[ "$(cat "$HOME/gh-calls")" == *"gh issue edit 9 --add-assignee @me"* ]]
+  assert_regex "$(cat "$HOME/gh-calls")" 'gh issue edit 9 --add-assignee @me'
 }
 
 @test "gix and gic fall back to the picker off a worktree branch" {
   BRANCH=main run zb 'gix -y'
-  [[ "$output" == *picker* ]]
+  assert_output --partial "picker"
   BRANCH=main run zb 'gic'
-  [[ "$output" == *picker* ]]
+  assert_output --partial "picker"
 }
 
 @test "every git/gh shortcut has a #: line for ghelp" {
@@ -642,11 +646,11 @@ zi() {
 @test "ghelp lists usage and description, and filters by word" {
   run zsh -fc 'source "$0"; ghelp' "$BATS_TEST_DIRNAME/../.zsh_aliases"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"gpv [pr]"*"view a PR"* ]]
+  assert_output --regexp 'gpv \[pr\].*view a PR'
   [ "${#lines[@]}" -gt 50 ]
   run zsh -fc 'source "$0"; ghelp MERGE' "$BATS_TEST_DIRNAME/../.zsh_aliases"
-  [[ "$output" == *"gpm [pr...]"* ]]
-  [[ "$output" != *"gpv [pr]"* ]]
+  assert_output --partial "gpm [pr...]"
+  refute_output --partial "gpv [pr]"
 }
 
 # gid <code>: run code in an empty scratch project dir with the package managers stubbed to echo their args
@@ -663,17 +667,17 @@ gid() {
 
 @test "_gpp_install_deps picks the installer from the lockfile, else packageManager, else bun" {
   run gid 'echo {} >package.json; : >pnpm-lock.yaml; _gpp_install_deps'
-  [[ "$output" == *"pnpm install --frozen-lockfile"* ]]
+  assert_output --partial "pnpm install --frozen-lockfile"
   run gid 'echo {} >package.json; : >yarn.lock; _gpp_install_deps'
-  [[ "$output" == *"yarn install --frozen-lockfile"* ]]
+  assert_output --partial "yarn install --frozen-lockfile"
   run gid 'echo {} >package.json; : >npm-shrinkwrap.json; _gpp_install_deps'
-  [[ "$output" == *"npm ci"* ]]
+  assert_output --partial "npm ci"
   run gid 'echo {} >package.json; : >bun.lock; _gpp_install_deps'
-  [[ "$output" == *"bun install --frozen-lockfile"* ]]
+  assert_output --partial "bun install --frozen-lockfile"
   run gid 'echo "{\"packageManager\":\"pnpm@9.1.0\"}" >package.json; _gpp_install_deps'
-  [[ "$output" == *"pnpm install"* ]]
+  assert_output --partial "pnpm install"
   run gid 'echo {} >package.json; _gpp_install_deps'
-  [[ "$output" == *"bun install"* ]]
+  assert_output --partial "bun install"
 }
 
 @test "_gpp_install_deps skips without package.json or with node_modules, and warns (returns 0) on failure" {
@@ -685,7 +689,7 @@ gid() {
   [ -z "$output" ]
   FAIL=1 run gid 'echo {} >package.json; _gpp_install_deps'
   [ "$status" -eq 0 ]
-  [[ "$output" == *"dependency install failed"* ]]
+  assert_output --partial "dependency install failed"
 }
 
 @test "_gh_pr_threads_jq lists only unresolved threads with every comment's full text" {
@@ -706,32 +710,34 @@ JSON
   [ "$status" -ne 0 ]
   run zsh -fc 'gh() { case "$1 $2" in "repo view") print o/r ;; *) return 1 ;; esac }; source "$0"; gpt 5' "$BATS_TEST_DIRNAME/../.zsh_aliases"
   [ "$status" -ne 0 ]
-  [[ "$output" != *"no open review threads"* ]]
+  refute_output --partial "no open review threads"
 }
 
 @test "gpt reports the count, or that none are open" {
   run z '_gh_pr_threads() { print -r -- "a.sh:4\n  @c\n    msg" }; gpt 5'
-  [[ "$output" == *"#5: 1 open review thread(s)"* && "$output" == *"a.sh:4"* ]]
+  assert_output --partial "#5: 1 open review thread(s)"
+  assert_output --partial "a.sh:4"
   run z '_gh_pr_threads() { :; }; gpt "#5"'
-  [[ "$output" == *"#5: no open review threads"* ]]
+  assert_output --partial "#5: no open review threads"
 }
 
 @test "gpm merges every PR given, expands A-B ranges, and stops at a failure when unattended" {
   AUTO=true run zm 'gpm 3 "#5" 8-10; cat "$HOME/gh-calls"'
   [ "$status" -eq 0 ]
   for n in 3 5 8 9 10; do [[ "$output" == *"gh pr merge $n --squash --auto"* ]]; done
-  [[ "$output" != *"pr merge 7 "* ]]
+  refute_output --partial "pr merge 7 "
   # declined confirmations skip that PR and make gpm exit 1
   run zm 'gpm 3 4 </dev/null; print rc=$?; cat "$HOME/gh-calls"'
-  [[ "$output" == *"Squash-merge #3?"*"Squash-merge #4?"*"rc=1"* ]]
-  [[ "$output" != *"pr merge"* ]]
+  assert_output --regexp 'Squash-merge #3\?.*Squash-merge #4\?.*rc=1'
+  refute_output --partial "pr merge"
   run zm 'gpm -y --no-auto -R o/r 3 4; cat "$HOME/gh-calls"'
-  [[ "$output" == *"gh pr merge 3 --squash -R o/r"*"gh pr merge 4 --squash -R o/r"* ]]
+  assert_output --regexp 'gh pr merge 3 --squash -R o/r.*gh pr merge 4 --squash -R o/r'
   # unattended (-y/--confirm), a failed merge stops the rest and gpm exits 1
   for flag in -y --confirm; do
     run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"; [[ $* != "pr merge 3 "* ]] }
       gpm '$flag' --no-auto 3 4; print rc=$?; cat "$HOME/gh-calls"'
-    [[ "$output" == *"rc=1"*"gh pr merge 3 --squash"* && "$output" != *"pr merge 4"* ]]
+    assert_output --regexp 'rc=1.*gh pr merge 3 --squash'
+    refute_output --partial "pr merge 4"
   done
 }
 
@@ -740,18 +746,20 @@ JSON
       [[ $* == *mergeStateStatus\ -q* ]] && print BEHIND; return 0 }
     gpm -y --no-auto 3 4; cat "$HOME/gh-calls"'
   [ "$status" -eq 0 ]
-  [[ "$output" == *"gh pr merge 3 --squash"*"gh pr update-branch 4"*"gh pr merge 4 --squash"* ]]
-  [[ "$output" != *"update-branch 3"* ]]
+  assert_output --regexp 'gh pr merge 3 --squash.*gh pr update-branch 4.*gh pr merge 4 --squash'
+  refute_output --partial "update-branch 3"
   run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"
       [[ $* == *mergeStateStatus\ -q* ]] && print BEHIND; return 0 }
     gpm -y --no-auto --no-update 3 4; cat "$HOME/gh-calls"'
-  [[ "$output" != *"update-branch"* ]]
+  refute_output --partial "update-branch"
   # an update that fails (conflicts) stops an unattended run before the merge
   run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"
       [[ $* == *mergeStateStatus\ -q* ]] && print BEHIND
       [[ $* != "pr update-branch"* ]] }
     gpm -y --no-auto 3 4 5; print rc=$?; cat "$HOME/gh-calls"'
-  [[ "$output" == *"rc=1"*"update-branch 4"* && "$output" != *"pr merge 4"* && "$output" != *"pr merge 5"* ]]
+  assert_output --regexp 'rc=1.*update-branch 4'
+  refute_output --partial "pr merge 4"
+  refute_output --partial "pr merge 5"
 }
 
 # zc <code>: run code with gh (calls to $HOME/gh-calls) and claude (prints its
@@ -780,46 +788,46 @@ zc() {
 @test "gcl clones into the owner's tier and cds there" {
   run zc 'gcl dotfiles && print -r -- $PWD; gcl https://github.com/ravenflight/flock.git; gcl someone/thing; cat "$HOME/gh-calls"'
   [ "$status" -eq 0 ]
-  [[ "$output" == *"$HOME/projects/personal/dotfiles"* ]]
-  [[ "$output" == *"gh repo clone me/dotfiles $HOME/projects/personal/dotfiles"* ]]
-  [[ "$output" == *"gh repo clone ravenflight/flock $HOME/projects/ravenflight/flock"* ]]
-  [[ "$output" == *"gh repo clone someone/thing $HOME/projects/untrusted/thing"* ]]
+  assert_output --partial "$HOME/projects/personal/dotfiles"
+  assert_output --partial "gh repo clone me/dotfiles $HOME/projects/personal/dotfiles"
+  assert_output --partial "gh repo clone ravenflight/flock $HOME/projects/ravenflight/flock"
+  assert_output --partial "gh repo clone someone/thing $HOME/projects/untrusted/thing"
 }
 
 @test "gcl takes the tier from the repo's current owner after a transfer" {
   run zc '_gcl_tiers[moved]=ravenflight; gcl moved/app; cat "$HOME/gh-calls"'
-  [[ "$output" == *"gh repo clone someone/app $HOME/projects/untrusted/app"* ]]
-  [[ "$output" != *"projects/ravenflight"* ]]
+  assert_output --partial "gh repo clone someone/app $HOME/projects/untrusted/app"
+  refute_output --partial "projects/ravenflight"
 }
 
 @test "gcl cds to an existing clone without cloning again, and refuses a non-repo dir" {
   mkdir -p "$HOME/projects/personal/app/.git" "$HOME/projects/untrusted/junk"
   run zc 'gcl me/app && print -r -- $PWD; cat "$HOME/gh-calls"'
-  [[ "$output" == *"already cloned"* ]]
-  [[ "$output" == *"$HOME/projects/personal/app"* ]]
-  [[ "$output" != *"repo clone"* ]]
+  assert_output --partial "already cloned"
+  assert_output --partial "$HOME/projects/personal/app"
+  refute_output --partial "repo clone"
   run zc 'gcl x/junk'
   [ "$status" -eq 1 ]
-  [[ "$output" == *"not a git checkout"* ]]
+  assert_output --partial "not a git checkout"
 }
 
 @test "cw runs Opus on the issue, in this worktree or a new gwc one; -s picks Sonnet" {
   BRANCH=worktree-12-thing run zc 'cw'
   [ "$output" = "claude --model opus Work on issue #12." ]
   run zc 'cw 42 -s keep it small'
-  [[ "$output" == *"gwc 42"* ]]
-  [[ "$output" == *"claude --model sonnet Work on issue #42. keep it small"* ]]
+  assert_output --partial "gwc 42"
+  assert_output --partial "claude --model sonnet Work on issue #42. keep it small"
   run zc 'cw "#7" -m haiku'
-  [[ "$output" == *"claude --model haiku Work on issue #7."* ]]
+  assert_output --partial "claude --model haiku Work on issue #7."
 }
 
 @test "cfix checks out the PR and asks Opus to follow it up; bare uses this branch's PR" {
   run zc 'cfix https://github.com/o/r/pull/31 also bump deps'
-  [[ "$output" == *"gpo 31"* ]]
-  [[ "$output" == *"claude --model opus Follow up on PR #31: "*" also bump deps" ]]
+  assert_output --partial "gpo 31"
+  assert_output --regexp 'claude --model opus Follow up on PR #31: .* also bump deps$'
   PR=5 run zc 'cfix'
-  [[ "$output" != *gpo* ]]
-  [[ "$output" == *"Follow up on PR #5:"* ]]
+  refute_output --partial "gpo"
+  assert_output --partial "Follow up on PR #5:"
 }
 
 @test "c passes everything to claude, adding --model only when asked" {
@@ -844,10 +852,10 @@ zc() {
   [ "$output" = "claude --model sonnet -p why" ]
   run zc 'cq'
   [ "$status" -eq 2 ]
-  [[ "$output" == *"usage: cq"* ]]
+  assert_output --partial "usage: cq"
   run zc 'cq --effort high review'
   [ "$status" -eq 2 ]
-  [[ "$output" == *"only -s, -o and -m"* ]]
+  assert_output --partial "only -s, -o and -m"
   run zc 'cq -- -x means what'
   [ "$output" = "claude -p -x means what" ]
 }
@@ -862,36 +870,36 @@ zc() {
 @test "gpma and the popup automerge drop --delete-branch when the repo has a merge queue" {
   run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"; [[ $2 == merge && $* == *--delete-branch* ]] && { print -u2 "X Cannot use -d or --delete-branch when merge queue enabled"; return 1 }; [[ $2 == view ]] && print 7; return 0 }; gpma </dev/null; gpma 9 -R o/r </dev/null; cat "$HOME/gh-calls"'
   [ "$status" -eq 0 ]
-  [[ "$output" == *"gh pr merge 7 --squash --auto --delete-branch"* ]]
-  [[ "$output" == *"gh pr merge 7 --squash --auto"$'\n'* ]]
-  [[ "$output" == *"gh pr merge 9 --squash --auto -R o/r"* ]]
+  assert_output --partial "gh pr merge 7 --squash --auto --delete-branch"
+  assert_output --partial "gh pr merge 7 --squash --auto"$'\n'
+  assert_output --partial "gh pr merge 9 --squash --auto -R o/r"
 }
 
 @test "gpm adds to the merge queue in any merge state when the base branch has one" {
   QUEUE=true STATE=CLEAN run zm 'gpm 7 </dev/null; cat "$HOME/gh-calls"'
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Adding #7 to the merge queue (merge state CLEAN)"* ]]
-  [[ "$output" == *"gh pr merge 7 --squash --auto"* ]]
+  assert_output --partial "Adding #7 to the merge queue (merge state CLEAN)"
+  assert_output --partial "gh pr merge 7 --squash --auto"
 }
 
 @test "gpqs reports queue position, auto-merge waiting, or neither" {
   local g='gh() { case "$1 $2" in "pr view") print "https://github.com/o/r/pull/7" ;; "api graphql") print -r -- "$OUT" ;; esac }; '
   OUT=$'queued\t2\tAWAITING_CHECKS\t300' run zm "$g"'gpqs 7'
-  [[ "$output" == *"#7 is in the merge queue: position 2, AWAITING_CHECKS, about 5 min to merge"* ]]
+  assert_output --partial "#7 is in the merge queue: position 2, AWAITING_CHECKS, about 5 min to merge"
   OUT=auto run zm "$g"'gpqs 7'
-  [[ "$output" == *"#7 has auto-merge on and is not in the queue yet"* ]]
+  assert_output --partial "#7 has auto-merge on and is not in the queue yet"
   OUT=none run zm "$g"'gpqs 7'
-  [[ "$output" == *"#7 is not queued and has no auto-merge"* ]]
+  assert_output --partial "#7 is not queued and has no auto-merge"
 }
 
 @test "gpdq disables auto-merge and warns when the PR is still queued" {
   local g='gh() { print -r -- "gh $*" >>"$HOME/gh-calls"; case "$1 $2" in "pr view") print "https://github.com/o/r/pull/7" ;; "api graphql") print -r -- "$OUT" ;; esac }; '
   OUT=none run zm "$g"'gpdq 7 -R o/r; cat "$HOME/gh-calls"'
   [ "$status" -eq 0 ]
-  [[ "$output" == *"gh pr merge 7 --disable-auto -R o/r"* ]]
+  assert_output --partial "gh pr merge 7 --disable-auto -R o/r"
   OUT=$'queued\t1\tMERGEABLE\t' run zm "$g"'gpdq 7'
   [ "$status" -eq 1 ]
-  [[ "$output" == *"still in the merge queue"* ]]
+  assert_output --partial "still in the merge queue"
 }
 
 # gcm with real git: cd to the main checkout and put the default branch on it
@@ -907,8 +915,8 @@ zc() {
   echo u >"$r/untracked"
   run zsh -fc 'source "$0"; cd "$1" && gcm && git branch --show-current && git stash list' "$BATS_TEST_DIRNAME/../.zsh_aliases" "$r"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"checked out main"* ]]
-  [[ "$output" == *"gcm: auto-stash from feat"* ]]
+  assert_output --partial "checked out main"
+  assert_output --partial "gcm: auto-stash from feat"
   [ -z "$(git -C "$r" status --porcelain)" ]
 }
 
@@ -950,6 +958,6 @@ gr() {
 @test "grb says so when the branch has no runs" {
   run gr 'grb >/dev/null'
   [ "$status" -eq 1 ]
-  [[ "$output" == *"no runs found for branch this-branch"* ]]
-  ! grep -q -- '--web' "$HOME/gh-calls"
+  assert_output --partial "no runs found for branch this-branch"
+  refute grep -q -- '--web' "$HOME/gh-calls"
 }
