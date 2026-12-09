@@ -50,9 +50,9 @@ zc() {
   [ ! -s "$HOME/gh-calls" ]
 }
 
-@test "grf, grv, grl and grb act on a job id" {
+@test "grv, grl and grb act on a job id" {
   local cmd want
-  for cmd in "grf: --log-failed" "grv: --log" "grl:" "grb: --web"; do
+  for cmd in "grv: --log" "grl:" "grb: --web"; do
     want=${cmd#*:}
     JOB_STATUS=completed run zc "_page() { cat }; ${cmd%:*} 123"
     [ "$status" -eq 0 ]
@@ -74,4 +74,62 @@ zc() {
   run zc '_gh_pr_run_id() { print -r -- "$*" >"$HOME/asked"; print 55 }; grf() { print "grf $1" }; _gh_pr_logs 7'
   [ "$output" = "grf 55" ]
   [ "$(cat "$HOME/asked")" = "7 failure" ]
+}
+
+# grf_run <code>: a run with a passing job (1) and a failed one (123)
+grf_run() {
+  zsh -fc '
+    source "$0"
+    _page() { cat }
+    gh() {
+      case "$*" in
+        *annotations*) print -r -- "    src/a.ts:3: boom" ;;
+        *actions/jobs/*) print "55 completed" ;;
+        *--log-failed*)
+          printf "lint\tUNKNOWN STEP\t2026-01-01T00:00:00.0Z %s\n" \
+            "##[group]Run make" "make" "##[endgroup]" "a.c: undefined thing" \
+            "##[error]Process completed with exit code 2." "Post job cleanup." ;;
+        *"--json workflowName"*)
+          print -r -- "{\"workflowName\":\"CI\",\"displayTitle\":\"my change\",\"headBranch\":\"feat\",\"event\":\"push\",\"url\":\"https://x/runs/55\",\"jobs\":[
+            {\"databaseId\":1,\"name\":\"ok-job\",\"conclusion\":\"success\",\"steps\":[]},
+            {\"databaseId\":123,\"name\":\"lint\",\"conclusion\":\"${CONCLUSION:-failure}\",\"steps\":[
+              {\"number\":1,\"name\":\"setup\",\"conclusion\":\"success\"},
+              {\"number\":2,\"name\":\"shellcheck\",\"conclusion\":\"${CONCLUSION:-failure}\"}]}]}" ;;
+        *) print "run summary" ;;
+      esac
+    }
+    '"$1" "$BATS_TEST_DIRNAME/../.zsh_aliases"
+}
+
+@test "grf shows the failed run, step, annotations and error lines" {
+  command -v jq >/dev/null || skip "jq not installed"
+  run grf_run 'grf 123'
+  assert_success
+  assert_output --partial "FAILED RUN: CI - my change"
+  assert_output --partial "JOB: lint (failure)"
+  assert_output --partial "failed step 2: shellcheck"
+  assert_output --partial "src/a.ts:3: boom"
+  assert_output --partial $'    a.c: undefined thing\n    error: Process completed with exit code 2.'
+  assert_output --partial "full log: grv 123"
+  refute_output --partial "ok-job"
+  refute_output --partial "setup"
+  refute_output --partial "Post job cleanup"
+}
+
+@test "grf shows the run summary when no job failed" {
+  command -v jq >/dev/null || skip "jq not installed"
+  CONCLUSION=success run grf_run 'grf 123'
+  assert_success
+  assert_output "run summary"
+}
+
+@test "grl --failed lists only failed runs, keeping other args" {
+  run zc 'git() { print feat }; grl --failed --limit 5'
+  assert_success
+  grep -qx -- "gh run list --branch feat --status=failure --limit 5" "$HOME/gh-calls"
+}
+
+@test "grl with an id and --failed shows that run's failure report" {
+  run zc 'grf() { print "grf $1" }; grl 123 --failed'
+  assert_output "grf 123"
 }
