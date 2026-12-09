@@ -857,6 +857,67 @@ grs() {
     -q '.[] | [(if .status == "completed" then .conclusion else .status end), .workflowName, .event, .createdAt] | @tsv' \
     | column -t -s $'\t'
 }
+# gre (cross-repo, see _gx_repos): per repo and workflow, the latest run on the
+# default branch, found in the check suites of its last 10 commits (a workflow
+# that skipped the newest commit still shows its last result). Failures first,
+# then running, cancelled, the rest. One GraphQL request.
+# _gd_age_jq (also used by gd*): jq age of an ISO time, as 5m, 3h, 2d.
+typeset -g _gd_age_jq='def age: ([now - fromdateiso8601, 0] | max) as $s
+    | if $s < 3600 then "\($s / 60 | floor)m" elif $s < 86400 then "\($s / 3600 | floor)h"
+      else "\($s / 86400 | floor)d" end;'
+typeset -g _gre_head=$'REPO\tRUN\tSTATE\tWORKFLOW\tSHA\tEVENT\tAGE'
+typeset -g _gre_spec=',2,S,,2,2,2'
+typeset -g _gre_fields='nameWithOwner isArchived defaultBranchRef { target { ... on Commit {
+  history(first: 10) { nodes { abbreviatedOid checkSuites(first: 30) { nodes { status conclusion
+    workflowRun { databaseId createdAt event workflow { databaseId name } } } } } } } } }'
+typeset -g _gre_jq=$_gd_age_jq'
+  def rank: if IN("failure", "timed_out", "startup_failure", "action_required") then 0
+    elif IN("in_progress", "queued", "pending", "waiting", "requested") then 1
+    elif . == "cancelled" then 2 else 3 end;
+  [.[] | select(. != null and (.isArchived | not)) | .nameWithOwner as $r
+    | [.defaultBranchRef.target.history.nodes[]? | .abbreviatedOid as $sha
+       | .checkSuites.nodes[] | select(.workflowRun != null) | . + {sha: $sha}]
+    | sort_by(.workflowRun.createdAt) | reverse | unique_by(.workflowRun.workflow.databaseId)[]
+    | ((if .status == "COMPLETED" then .conclusion else .status end) // "none" | ascii_downcase) as $st
+    | [$r, (.workflowRun.databaseId | tostring), $st, .workflowRun.workflow.name, .sha,
+       .workflowRun.event, (.workflowRun.createdAt | age)]]
+  | sort_by((.[2] | rank), .[0], .[3])[] | @tsv'
+_gre_rows() {
+  local q data
+  q=$(_gx_repos | _gx_repo_query $_gre_fields)
+  [[ -n $q ]] || return 0
+  data=$(_gx_query $q) || return
+  print -r -- "$data" | jq -r $_gre_jq
+}
+# _gre_act <row>: action menu for one gre row
+_gre_act() {
+  local action
+  local -a f acts
+  f=("${(@ps:\t:)1}")
+  [[ ${f[3]} == (failure|timed_out|startup_failure) ]] && acts=("failed logs (grf)" "rerun failed")
+  [[ ${f[3]} == (in_progress|queued|pending|waiting|requested) ]] && acts=("watch (grw)")
+  acts+=(view browser "rerun all")
+  action=$(printf '%s\n' $acts | fzf --prompt="${f[1]} ${f[4]}> " --height=~40%) || return 1
+  case $action in
+    failed*) GH_REPO=${f[1]} grf ${f[2]} ;;
+    watch*) GH_REPO=${f[1]} grw ${f[2]} ;;
+    view) GH_REPO=${f[1]} _gh_paged run view ${f[2]} ;;
+    browser) gh run view ${f[2]} -R ${f[1]} --web ;;
+    "rerun failed") gh run rerun ${f[2]} -R ${f[1]} --failed ;;
+    "rerun all") gh run rerun ${f[2]} -R ${f[1]} ;;
+  esac
+}
+#: gre [-l] -- across repos (below the cwd, else ~/projects): each workflow's latest run on the default branch, failures first; fzf picker, then actions (failed logs, rerun, ...); -l prints the table
+unalias gre 2>/dev/null
+gre() {
+  local list=0 rows pick
+  [[ ${1:-} == (-l|--list) ]] && list=1
+  rows=$(_gre_rows) || return
+  _gx_list $list "No workflow runs on a default branch." $_gre_head $_gre_spec "$rows" && return
+  pick=$(_gx_pick 'runs> ' $_gre_head $_gre_spec \
+    'GH_FORCE_TTY=$FZF_PREVIEW_COLUMNS gh run view {2} -R {1}' "$rows") || return 1
+  _gre_act "$pick"
+}
 
 
 # PRs (gp*)
@@ -1085,9 +1146,6 @@ grlg() { _gh_paged run view --log "$@" }
 # One GraphQL call, since latestStatus saves a statuses request per deployment.
 # State is the latest status (success, failure, in_progress, queued, pending,
 # waiting, inactive, error), or "none" before any status exists.
-typeset -g _gd_age_jq='def age: ([now - fromdateiso8601, 0] | max) as $s
-    | if $s < 3600 then "\($s / 60 | floor)m" elif $s < 86400 then "\($s / 3600 | floor)h"
-      else "\($s / 86400 | floor)d" end;'
 typeset -g _gd_jq=$_gd_age_jq'
   .data.repository.deployments.nodes[] | [(.databaseId | tostring), .environment,
   (.ref.name // "-"), (.commit.abbreviatedOid // "-"),
@@ -1208,16 +1266,137 @@ gdl() {
   pick=$(_gd_pick "deploy${1:+ $1}> " 'enter: summary and history' "$out") && [[ -n $pick ]] || return 1
   _gd_show 1 '{owner}/{repo}' ${pick%%$'\t'*} | _page
 }
-#: gde [-l] [env] -- latest deployment in each environment; on a terminal an fzf picker (enter: that environment's deployments), -l prints the table
+# Cross-repo shortcuts (g<area>e, "everywhere": gde, gre): one view over many
+# repos with a REPO column, so there is no cd-ing into each. They cover the main
+# checkouts below the cwd (one or two levels down, like ~/projects/<tier>/<repo>),
+# or every one under $GWS_ROOTS (default ~/projects) from inside a repo or where
+# there are none below. Each makes one or two GraphQL requests in all, with an
+# aliased repository(...) per repo. Actions on a row run the repo-scoped
+# shortcuts with GH_REPO set, which gh uses for {owner}/{repo} and -R.
+# _gx_repos: owner/name of each GitHub repo in scope, sorted and unique.
+_gx_repos() {
+  local d url
+  local -a dirs match
+  git rev-parse --git-dir >/dev/null 2>&1 || dirs=(*/.git(N/:h) */*/.git(N/:h))
+  (( $#dirs )) || dirs=(${GWS_ROOTS:-$HOME/projects}/*/*/.git(N/:h))
+  for d in $dirs; do
+    url=$(git -C $d remote get-url origin 2>/dev/null) || continue
+    [[ $url =~ 'github\.com[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/?$' ]] \
+      && print -r -- "$match[1]/${match[2]%.git}"
+  done | sort -u
+}
+# _gx_repo_query <fields>: GraphQL selections "r0: repository(...) { fields } r1: ..."
+# for the owner/name lines on stdin; prints nothing when there are none.
+_gx_repo_query() {
+  jq -Rrn --arg f "$1" '[inputs | select(. != "") | split("/")] | to_entries
+    | map("r\(.key): repository(owner: \(.value[0] | tojson), name: \(.value[1] | tojson)) { \($f) }")
+    | join(" ")'
+}
+# _gx_query <selections>: run "query { selections }" and print its data object.
+# A repo gh can't see (renamed, deleted, no access) is null in it rather than
+# failing the rest: gh exits 1 on such partial errors but still prints the data.
+_gx_query() {
+  local out
+  out=$(gh api graphql -f query="query { $1 }" 2>/dev/null)
+  print -r -- "$out" | jq -ce '.data // empty' 2>/dev/null && return
+  print -u2 "GitHub query failed"
+  return 1
+}
+# _gx_pick <prompt> <head> <spec> <preview> <rows>: fzf over rows whose first two
+# fields are repo and id (_gd_table key mode); prints the picked row as given
+_gx_pick() {
+  local pick
+  pick=$(print -r -- "$2"$'\n'"$5" | _gd_table 1 1 $3 \
+    | fzf --ansi --delimiter=$'\t' --with-nth=3.. --header-lines=1 --header='enter: actions' \
+      --prompt=$1 --preview=$4 --preview-window=down,60% | cut -f1,2) && [[ -n $pick ]] || return 1
+  print -r -- "$5" | P=$pick awk -F'\t' '($1 FS $2) == ENVIRON["P"] { print; exit }'
+}
+# _gx_list <list 0|1> <empty message> <head> <spec> <rows>: like _gd_list: true
+# (after printing the table) when there is nothing to pick from.
+_gx_list() {
+  if [[ -z $5 ]]; then print -r -- $2; return 0; fi
+  (( $1 )) || [[ ! -t 1 ]] || (( ! $+commands[fzf] )) || return 1
+  local color=0
+  [[ -t 1 ]] && color=1
+  print -r -- "$3"$'\n'"$5" | _gd_table $color 0 $4 | _page
+}
+# _open_url <url>: open in the browser
+_open_url() {
+  local opener=open
+  (( $+commands[xdg-open] )) && opener=xdg-open
+  $opener $1
+}
+# gde: per repo and environment, the latest deployment of the default branch
+# (out of that environment's last 20; preview and branch environments drop out),
+# failing and waiting ones first. State is the latest status, else the
+# deployment's own (abandoned: it never ran, e.g. its review was rejected). The
+# first request finds each repo's default branch and environments, the second
+# one asks each environment for its own.
+typeset -g _gde_head=$'REPO\tID\tENV\tSHA\tSTATE\tBY\tAGE'
+typeset -g _gde_spec=',,36,2,S,2,2'
+typeset -g _gde_fields='nameWithOwner isArchived defaultBranchRef { name } environments(first: 50) { nodes { name } }'
+typeset -g _gde_query_jq='[.[] | select(. != null and (.isArchived | not) and .defaultBranchRef != null
+    and (.environments.nodes | length) > 0)]
+  | to_entries | map(.key as $i | .value | (.nameWithOwner | split("/")) as $n
+    | "r\($i): repository(owner: \($n[0] | tojson), name: \($n[1] | tojson)) { nameWithOwner defaultBranchRef { name } "
+      + ([.environments.nodes | to_entries[] | "e\(.key): deployments(first: 20, environments: [\(.value.name | tojson)], "
+          + "orderBy: {field: CREATED_AT, direction: DESC}) { nodes { databaseId environment ref { name } "
+          + "commit { abbreviatedOid } creator { login } createdAt state latestStatus { state } } }"] | join(" "))
+      + " }")
+  | join(" ")'
+typeset -g _gde_jq=$_gd_age_jq'
+  def rank: if IN("failure", "error") then 0
+    elif IN("waiting", "pending", "queued", "in_progress", "abandoned") then 1 else 2 end;
+  [.[] | select(. != null) | .nameWithOwner as $r | .defaultBranchRef.name as $b
+    | to_entries[] | select(.key | test("^e[0-9]+$")) | .value.nodes
+    | map(select(.ref.name == $b)) | first // empty
+    | ((.latestStatus.state // .state // "none") | ascii_downcase) as $st
+    | [$r, (.databaseId | tostring), .environment, (.commit.abbreviatedOid // "-"), $st,
+       (.creator.login // "-"), (.createdAt | age)]]
+  | sort_by((.[4] | rank), .[0], .[2])[] | @tsv'
+_gde_rows() {
+  local q data
+  q=$(_gx_repos | _gx_repo_query $_gde_fields)
+  [[ -n $q ]] || return 0
+  data=$(_gx_query $q) || return
+  q=$(print -r -- "$data" | jq -r $_gde_query_jq)
+  [[ -n $q ]] || return 0
+  data=$(_gx_query $q) || return
+  print -r -- "$data" | jq -r $_gde_jq
+}
+# _gde_act <row>: action menu for one gde row. A waiting deployment offers
+# approve/reject when you can review it, through gda/gdx's confirm.
+_gde_act() {
+  local action reviews
+  local -a f acts runs
+  f=("${(@ps:\t:)1}")
+  acts=("summary and history")
+  if [[ ${f[5]} == waiting ]]; then
+    reviews=$(GH_REPO=${f[1]} _gdr_rows | awk -F'\t' -v e=${f[3]} '$2 == e && $3 == "can-approve"')
+    [[ -n $reviews ]] && acts+=(approve reject)
+  fi
+  acts+=("deployments to ${f[3]} (gdl)" browser)
+  action=$(printf '%s\n' $acts | fzf --prompt="${f[1]} ${f[3]}> " --height=~40%) || return 1
+  runs=(${(u)${(f)"$(print -r -- "$reviews" | cut -f1)"}})
+  case $action in
+    summary*) _gd_show 1 ${f[1]} ${f[2]} | _page ;;
+    approve) print -ru2 -- ${f[1]}; GH_REPO=${f[1]} _gd_review approved 1 '' "$reviews" $runs ;;
+    reject) print -ru2 -- ${f[1]}; GH_REPO=${f[1]} _gd_review rejected 1 '' "$reviews" $runs ;;
+    deployments*) GH_REPO=${f[1]} gdl ${f[3]} ;;
+    browser) _open_url "https://github.com/${f[1]}/deployments/${f[3]// /%20}" ;;
+  esac
+}
+#: gde [-l] [env] -- across repos (below the cwd, else ~/projects): what the default branch has deployed to each environment, failing and waiting first; fzf picker, then actions (approve, gdl, ...); -l prints the table
 unalias gde 2>/dev/null
 gde() {
-  local list=0 out pick
+  local list=0 rows pick prev
   [[ ${1:-} == (-l|--list) ]] && { list=1; shift }
-  out=$(_gd_rows "${1:-}" 100) || return
-  out=$(print -r -- "$out" | awk -F'\t' '!seen[$2]++')
-  _gd_list $list "$out" && return
-  pick=$(_gd_pick 'env> ' "enter: that environment's deployments" "$out") && [[ -n $pick ]] || return 1
-  gdl ${pick#*$'\t'}
+  rows=$(_gde_rows) || return
+  [[ -n ${1:-} ]] && rows=$(print -r -- "$rows" | awk -F'\t' -v e=$1 '$3 == e')
+  _gx_list $list "No deployments of a default branch." $_gde_head $_gde_spec "$rows" && return
+  prev="zsh -fc 'source \"\$0\"; _gd_show 1 \"\$1\" \"\$2\"' ${(q)_zsh_aliases_file} {1} {2}"
+  pick=$(_gx_pick 'deployed> ' $_gde_head $_gde_spec $prev "$rows") || return 1
+  _gde_act "$pick"
 }
 #: gdv [id] -- summary and status history of a deployment (oldest first, log urls); bare on a terminal, an fzf picker
 unalias gdv 2>/dev/null
@@ -1240,10 +1419,9 @@ gdv() {
 unalias gdb 2>/dev/null
 if (( ! $+commands[gdb] )); then
   gdb() {
-    local url opener=open
-    (( $+commands[xdg-open] )) && opener=xdg-open
+    local url
     url=$(gh repo view --json url -q .url) || return
-    $opener "$url/deployments${1:+/${1// /%20}}"
+    _open_url "$url/deployments${1:+/${1// /%20}}"
   }
 fi
 # Deployment reviews (environments with required reviewers): gds picks one and

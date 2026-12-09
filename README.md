@@ -41,6 +41,14 @@ The zsh config detects what is installed instead of branching on OS:
   tool exists. `dx` needs the Dashlane `dcli`.
 - `ghelp` lists the git/gh shortcuts (`gps`, `gpm`, `gpo`, `grw`, ...) with their
   usage and what they do; `ghelp <word>` filters, e.g. `ghelp merge`.
+- Shortcuts ending in `e` ("everywhere") cover many repos at once, with a REPO
+  column: the checkouts below the cwd (`~/projects` or one tier of it), or all of
+  `~/projects` from inside a repo. `gde` shows what each repo's default branch
+  has deployed to each environment, `gre` each workflow's latest run on the
+  default branch, failures first. Both are pickers with an action menu (approve a
+  waiting deployment, failed-step logs, rerun, ...) that runs the repo-scoped
+  shortcut in that repo. The rest (`gdl`, `gds`, `gps`, `grs`, ...) stay on the
+  current repo.
 - `gwc [issue] [slug]` starts an issue by hand the way Claude does: worktree
   `<N>-<slug>` on branch `worktree-<N>-<slug>` (same `worktree-create.sh`),
   pushed so `gws` counts it as tracked.
