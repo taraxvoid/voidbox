@@ -320,14 +320,18 @@ if ask "Link Claude files (.claude/CLAUDE.md, .claude/scripts/*) and merge .clau
   herdr_out=$(CLAUDE_CONFIG_DIR="$HOME/.claude" "$DOTFILES/.claude/scripts/herdr-claude-integration.sh")
   say "$herdr_out"
   # macOS: start the daemon Claude's agent-browser calls drive at login. Copied,
-  # not linked, and reloaded only when it changed; bootout leaves a running
+  # not linked; a changed plist is unloaded first, and an unloaded job (changed,
+  # new, or a bootstrap that failed last run) is loaded. bootout leaves a running
   # daemon alone (the job abandons it), so the reload just reconnects to it.
   if [ "$OS" = Darwin ] && { [ -x "$HOME/.bun/bin/agent-browser" ] || command -v agent-browser >/dev/null; }; then
-    plist=$HOME/Library/LaunchAgents/local.dotfiles.agent-browser-daemon.plist
+    label=local.dotfiles.agent-browser-daemon
+    plist=$HOME/Library/LaunchAgents/$label.plist
     if ! cmp -s "$DOTFILES/.config/launchd/agent-browser-daemon.plist" "$plist"; then
       mkdir -p "$(dirname "$plist")"
       launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null || true
       cp "$DOTFILES/.config/launchd/agent-browser-daemon.plist" "$plist"
+    fi
+    if ! launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then
       if launchctl bootstrap "gui/$(id -u)" "$plist"; then
         say "installed $plist"
       else
