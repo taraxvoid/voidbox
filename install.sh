@@ -146,6 +146,7 @@ link .local/bin/sbx
 link .local/bin/git-autofetch
 link .local/bin/gws
 link .local/bin/gwclean
+link .local/bin/agent-browser-daemon
 mkdir -p "$HOME"/projects/{personal,ravenflight,untrusted} "$HOME"/worktrees/{personal,ravenflight,untrusted}
 
 if [ "$LINK_ONLY" = 1 ]; then
@@ -318,6 +319,22 @@ if ask "Link Claude files (.claude/CLAUDE.md, .claude/scripts/*) and merge .clau
   # CLAUDE_CONFIG_DIR pinned so herdr targets the same ~/.claude this step merged into
   herdr_out=$(CLAUDE_CONFIG_DIR="$HOME/.claude" "$DOTFILES/.claude/scripts/herdr-claude-integration.sh")
   say "$herdr_out"
+  # macOS: start the daemon Claude's agent-browser calls drive at login. Copied,
+  # not linked, and reloaded only when it changed; bootout leaves a running
+  # daemon alone (the job abandons it), so the reload just reconnects to it.
+  if [ "$OS" = Darwin ] && { [ -x "$HOME/.bun/bin/agent-browser" ] || command -v agent-browser >/dev/null; }; then
+    plist=$HOME/Library/LaunchAgents/local.dotfiles.agent-browser-daemon.plist
+    if ! cmp -s "$DOTFILES/.config/launchd/agent-browser-daemon.plist" "$plist"; then
+      mkdir -p "$(dirname "$plist")"
+      launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null || true
+      cp "$DOTFILES/.config/launchd/agent-browser-daemon.plist" "$plist"
+      if launchctl bootstrap "gui/$(id -u)" "$plist"; then
+        say "installed $plist"
+      else
+        say "could not load $plist"
+      fi
+    fi
+  fi
 else
   say "skipping ~/.claude (pass -y to link it)"
 fi
