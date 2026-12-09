@@ -701,7 +701,7 @@ _gh_pr_run_id() {
   gh run list --branch "$branch" "${filter[@]}" --limit 1 --json databaseId -q '.[0].databaseId'
 }
 
-# The gps menu's "logs": failed-step logs of a PR's latest failed run.
+# The gps menu's "logs": what failed in a PR's latest failed run.
 _gh_pr_logs() {
   local id
   id=$(_gh_pr_run_id "$1" failure) || return 1
@@ -749,20 +749,55 @@ grw() {
   fi
 }
 
-# _gh_run_log <--log|--log-failed> <view args>: page that log, or the annotated
-# run summary when there is none (e.g. nothing failed, or it failed before any
-# job ran, like a workflow-syntax error).
+# _gh_run_log <view args>: page the full log, or the annotated run summary when
+# there is none (e.g. it failed before any job ran, like a workflow-syntax error).
 _gh_run_log() {
-  local flag=$1 out
-  shift
-  out=$(gh run view "$@" "$flag" 2>/dev/null)
+  local out
+  out=$(gh run view "$@" --log 2>/dev/null)
   if [[ -n "$out" ]]; then print -r -- "$out" | _page; else _gh_paged run view "$@"; fi
 }
 
-#: grf [id] -- failed-step logs of a run or job id (or this branch's latest failed run)
+# _gh_log_excerpt: from `gh run view --log-failed` on stdin, the last 15 lines of
+# output leading up to the first ##[error] (and the error lines themselves).
+# Strips the job/step columns, timestamps and color codes.
+_gh_log_excerpt() {
+  LC_ALL=C awk '
+    {
+      sub(/^[^\t]*\t[^\t]*\t/, ""); sub(/^\357\273\277/, "")
+      sub(/^[0-9-]+T[0-9:.]+Z /, ""); gsub(/\033\[[0-9;]*[A-Za-z]/, "")
+    }
+    /^##\[error\]/ { sub(/^##\[error\]/, "error: "); line[++n] = $0; found = 1; next }
+    found { exit }
+    /^##\[(group|endgroup)\]/ { n = 0; next }
+    { line[++n] = $0 }
+    END { for (i = (n > 15 ? n - 14 : 1); i <= n; i++) print "    " line[i] }
+  '
+}
+
+# _gh_failure_report <run json> <job id>...: the run, then for each of those jobs
+# its failed steps, failure annotations and the log lines around the error.
+_gh_failure_report() {
+  local json=$1 id out
+  shift
+  print -r -- "$json" | jq -r '"FAILED RUN: \(.workflowName) - \(.displayTitle)\n  \(.headBranch) (\(.event))\n  \(.url)"'
+  for id in "$@"; do
+    print -r -- "$json" | jq -r --argjson id "$id" '.jobs[] | select(.databaseId == $id)
+      | "\nJOB: \(.name) (\(.conclusion))",
+        (.steps[]? | select(.conclusion == "failure" or .conclusion == "timed_out") | "  failed step \(.number): \(.name)")'
+    out=$(gh api "repos/{owner}/{repo}/check-runs/$id/annotations" \
+      --jq '.[] | select(.annotation_level == "failure")
+        | "    " + (if .path == ".github" then "" else "\(.path):\(.start_line): " end) + (.message | gsub("\n"; "\n    "))')
+    [[ -n $out ]] && print -r -- $'\n  annotations:\n'"$out"
+    out=$(gh run view --job "$id" --log-failed 2>/dev/null | _gh_log_excerpt)
+    [[ -n $out ]] && print -r -- $'\n  log:\n'"$out"
+    print -r -- $'\n'"  full log: grv $id"
+  done
+}
+
+#: grf [id] -- what failed in a run or job id (or this branch's latest failed run): steps, annotations, error log lines
 unalias grf gjf 2>/dev/null
 grf() {
-  local run_id run_status
+  local run_id run_status json ids only
   local -a view
   if [[ -n ${1:-} ]]; then
     _gh_run_arg "$1" || return 1
@@ -774,7 +809,15 @@ grf() {
     fi
     view=("$run_id")
   fi
-  _gh_run_log --log-failed "${view[@]}"
+  [[ $view[1] == --job ]] && only=$view[2]
+  json=$(gh run view "$run_id" --json workflowName,displayTitle,headBranch,event,url,jobs) || return 1
+  ids=$(print -r -- "$json" | jq -r --arg only "$only" '.jobs[]
+    | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")
+    | .databaseId | tostring | select($only == "" or . == $only)') || return 1
+  # no failed job: nothing failed, or the run died before any job ran (like a
+  # workflow-syntax error), which the summary explains
+  if [[ -z $ids ]]; then _gh_paged run view "${view[@]}"; return; fi
+  _gh_failure_report "$json" ${(f)ids} | _page
 }
 
 #: grv [id] -- full log of a run or job id (or of every job in this branch's latest run)
@@ -792,21 +835,24 @@ grv() {
     fi
     view=("$run_id")
   fi
-  _gh_run_log --log "${view[@]}"
+  _gh_run_log "${view[@]}"
 }
-#: grl [id] [args] -- this branch's workflow runs, or a run or job id's summary (paged)
+#: grl [id] [--failed] [args] -- this branch's workflow runs (--failed: only failed ones), or a run or job id's summary (paged)
 unalias grl gjl 2>/dev/null
 grl() {
   local run_id run_status branch
   local -a view
   if [[ ${1:-} == <-> ]]; then
+    if (( ${@[(Ie)--failed]} )); then grf "$1"; return; fi
     _gh_run_arg "$1" || return 1
     shift
     _gh_paged run view "${view[@]}" "$@"
     return
   fi
+  # --failed is ours; gh run list spells it --status failure
+  local -a args=("${@/#%--failed/--status=failure}")
   branch=$(git branch --show-current) || return 1
-  if [[ -n $branch ]]; then _gh_paged run list --branch "$branch" "$@"; else _gh_paged run list "$@"; fi
+  if [[ -n $branch ]]; then _gh_paged run list --branch "$branch" "${args[@]}"; else _gh_paged run list "${args[@]}"; fi
 }
 # grb: pick one of the runs grl lists (newest first, so enter opens the latest)
 # and open it in the browser. No terminal or no fzf: open the latest run.
