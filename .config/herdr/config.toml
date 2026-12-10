@@ -33,34 +33,52 @@ clear_pane = "ctrl+l"
 # popup commands run via /bin/sh -c, and gps is a zsh function, so go through
 # an interactive zsh. _herdr_popup (.zsh_aliases) keeps output on screen until a
 # key is pressed and cd's the calling pane after a checkout.
+
+# agent picker: waiting first, then most recently active (ai in .zsh_aliases)
+[[keys.command]]
+key = "ctrl+g"
+type = "popup"
+command = "zsh -ic '_herdr_popup ai'"
+width = "95%"
+height = "95%"
+description = "agent picker"
+
+# issue picker 
+[[keys.command]]
+key = "ctrl+i"
+type = "popup"
+command = "zsh -ic '_herdr_popup gis'"
+width = "95%"
+height = "95%"
+description = "issue picker"
 [[keys.command]]
 key = "ctrl+s"
 type = "popup"
 command = "zsh -ic '_herdr_popup gps'"
-width = "90%"
-height = "90%"
+width = "95%"
+height = "95%"
 
 [[keys.command]]
 key = "ctrl+e"
 type = "popup"
 command = "zsh -ic '_herdr_popup gwo'"
-width = "90%"
-height = "90%"
+width = "95%"
+height = "95%"
 
 [[keys.command]]
 key = "ctrl+o"
 type = "popup"
 command = "zsh -ic '_herdr_popup gpo'"
-width = "90%"
-height = "90%"
+width = "95%"
+height = "95%"
 
 # yazi in the focused pane's dir; files open in nvim inside the popup
 [[keys.command]]
 key = "prefix+e"
 type = "popup"
 command = "cd \"${HERDR_ACTIVE_PANE_CWD:-.}\" && zsh -ic yazi"
-width = "90%"
-height = "90%"
+width = "95%"
+height = "95%"
 description = "file manager"
 
 # shell under the focused pane; the agent keeps the top 70%
@@ -107,15 +125,6 @@ key = "cmd+ctrl+["
 type = "shell"
 command = '''"$HERDR_BIN_PATH" api snapshot | jq -r '(.result // .) | (.snapshot // .) as $s |($s.workspaces | map({(.workspace_id): .number}) | add) as $wn | [$s.panes[] | select(.agent != null) | .tab_id] as $busy | ($s.tabs | sort_by($wn[.workspace_id], .number)) as $a | (($a | map(.tab_id == $s.focused_tab_id) | index(true)) // -1) as $f | [range(0; $a | length) | select($a[.].tab_id as $t | any($busy[]; . == $t) | not)] as $b | ((([$b[] | select(. < $f)] | reverse) + ($b | reverse))[0]) as $i | if $i == null then empty else $a[$i].tab_id end' | { read -r id; [ -z "$id" ] || "$HERDR_BIN_PATH" tab focus "$id"; }'''
 description = "previous non-agent tab"
-
-# agent picker: waiting first, then most recently active (ai in .zsh_aliases)
-[[keys.command]]
-key = "ctrl+g"
-type = "popup"
-command = "zsh -ic ai"
-width = "90%"
-height = "90%"
-description = "agent picker"
 
 [ui.toast]
 delivery = "herdr"
