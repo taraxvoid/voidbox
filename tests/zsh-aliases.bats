@@ -561,6 +561,21 @@ zm() {
   refute_output --partial "close 5 5"
 }
 
+@test "gix takes a plain argument as the closing comment" {
+  run zb 'gix -y 4 "some comment"; gix -y "branch note"; gix -y -r completed "#6" "see #5"; cat "$HOME/gh-calls"'
+  assert_output --partial "gh issue close 4 --comment some comment"
+  assert_output --partial "gh issue close 12 --comment branch note"
+  assert_output --partial "gh issue close 6 -r completed --comment see #5"
+}
+
+@test "gix rejects an unquoted comment without closing anything" {
+  run zb 'gix -y 4 some comment'
+  [ "$status" -eq 1 ]
+  assert_output --partial "quote it"
+  run cat "$HOME/gh-calls"
+  refute_output --partial "issue close"
+}
+
 @test "gix confirms the issue it will close when an option precedes the number" {
   run zb 'gix --reason completed 9 </dev/null'
   [ "$status" -eq 1 ]

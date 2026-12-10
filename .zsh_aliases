@@ -1971,8 +1971,9 @@ gwr() {
 # fzf picker when called bare (like gwo and gwr). `gh issue` needs a number, so
 # bare giv/gib/gie/gix/gic use the current worktree-<N>-<slug> branch's issue
 # N, else (or with -p/--pick) pick an open issue first. gix (close) always asks
-# first, even with an explicit number, unless given -y/--yes. gh already prompts on
-# its own for `gh run view/cancel/download/rerun` and `gh workflow run`.
+# first, even with an explicit number, unless given -y/--yes, and takes a closing
+# comment as a plain argument (gix 4 'done in #5'). gh already prompts on its own
+# for `gh run view/cancel/download/rerun` and `gh workflow run`.
 # (gid, `gh issue develop`, is gone: gwc starts an issue in a worktree instead.)
 unalias giv giw gib gie gix gic gicm gid gco 2>/dev/null
 _gi() { # _gi "<gh issue subcommand + flags>" [args...]
@@ -1996,24 +1997,37 @@ giv() { _gi view "$@" }
 gib() { _gi "view --web" "$@" }
 #: gie [issue] -- edit an issue; bare, this branch's issue, else pick one
 gie() { _gi edit "$@" }
-#: gix [issue] -- close an issue (always confirms, -y skips); bare, this branch's issue, else pick, tab for several
+#: gix [issue] [comment] -- close an issue (always confirms, -y skips); bare, this branch's issue, else pick, tab for several
 gix() {
   local a n yes=0
   local -a args
   for a in "$@"; do
     case $a in -y|--yes|--confirm) yes=1 ;; *) args+=("$a") ;; esac
   done
-  local i pick=0
+  local pick=0
   if [[ ${args[1]:-} == (-p|--pick) ]]; then
     pick=1; shift args
   fi
-  # the issue is the first bare number or #N, wherever it sits among the options
-  for (( i = 1; i <= $#args; i++ )); do
-    if [[ ${args[i]} == (\#|)<-> ]]; then
-      n=${args[i]#\#}
-      args[i]=()
-      break
-    fi
+  # the issue is the first bare number or #N, wherever it sits among the
+  # options; any other bare word is the closing comment
+  local -a opts comment
+  while (( $#args )); do
+    a=${args[1]}; shift args
+    case $a in
+      -c|--comment|-r|--reason|-R|--repo|--duplicate-of)
+        opts+=("$a")
+        if (( $#args )); then opts+=("${args[1]}"); shift args; fi ;;
+      -*) opts+=("$a") ;;
+      *)
+        if [[ -z ${n:-} && $a == (\#|)<-> ]]; then
+          n=${a#\#}
+        elif (( $#comment )); then
+          print -u2 -- "gix: more than one comment, quote it: gix N 'some comment'"
+          return 1
+        else
+          comment=(--comment "$a")
+        fi ;;
+    esac
   done
   (( pick )) || [[ -n ${n:-} ]] || n=$(_gh_branch_issue) || n=
   local -a picks
@@ -2028,7 +2042,7 @@ gix() {
   fi
   local rc=0
   (( yes )) || _confirm "Close #${(j:, #:)picks}?" || return 1
-  for n in $picks; do gh issue close $n "${args[@]}" || rc=1; done
+  for n in $picks; do gh issue close $n "${opts[@]}" "${comment[@]}" || rc=1; done
   return $rc
 }
 #: gic [issue] -- comment on an issue; bare, this branch's issue, else pick one
