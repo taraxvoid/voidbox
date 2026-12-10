@@ -1,4 +1,4 @@
-# gdl/gde/gdv from .zsh_aliases, with gh stubbed to filter canned GraphQL JSON
+# gdl/gdv from .zsh_aliases, with gh stubbed to filter canned GraphQL JSON
 load assert
 
 setup() {
@@ -20,13 +20,6 @@ d() {
   assert_output --regexp '9.*prod.*in_progress'
   assert_output --regexp '8.*staging.*none'
   assert_output --regexp '7.*prod.*success'
-}
-
-@test "gde shows only the latest deployment per environment" {
-  run d gde
-  [ "$status" -eq 0 ]
-  assert_output --partial "in_progress"
-  refute_output --partial "def5678"
 }
 
 @test "gdl does not claim there are none when gh fails" {
