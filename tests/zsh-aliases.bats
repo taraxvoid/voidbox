@@ -73,7 +73,7 @@ z() {
     source "$0"
     menu=$1
     fzf() { cat >$menu; print -r -- $pick }
-    for f in gh _gh_paged gpt _gh_pr_logs _gh_pr_checkout gpqs gpdq _gh_pr_automerge _gh_pr_rerun; do
+    for f in gh _gh_paged _gh_pr_checks gpt _gh_pr_logs _gh_pr_checkout gpqs gpdq _gh_pr_automerge _gh_pr_rerun; do
       functions[$f]="print ran"
     done
     _page() { cat }

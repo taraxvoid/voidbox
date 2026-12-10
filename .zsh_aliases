@@ -386,6 +386,21 @@ _gh_pr_automerge() {
   fi
 }
 
+# _gh_pr_checks <pr>: CI checks as one short line each, the name an OSC 8 hyperlink
+# to the run. gh's own table prints full URLs that overrun a narrow popup (herdr)
+# and wrap into unclickable pieces; this stays inside the width. Not paged, since
+# less may strip the hyperlinks. Off a terminal it prints name, state, link as TSV.
+_gh_pr_checks() {
+  local jq
+  if [[ ! -t 1 ]]; then gh pr checks "$@" --json name,state,link -q '.[] | [.name, .state, .link] | @tsv'; return; fi
+  jq='def c($k; $s): "\u001b[\($k)m\($s)\u001b[0m";
+    def icon: if .bucket == "pass" then c("32"; "ok  ") elif .bucket == "fail" then c("31"; "FAIL")
+      elif .bucket == "pending" then c("33"; "....") else c("2"; "skip") end;
+    sort_by(.bucket != "fail", .name) | .[]
+    | "\(icon) " + (if .link != "" then "\u001b]8;;\(.link)\u001b\\\(.name)\u001b]8;;\u001b\\" else .name end)'
+  gh pr checks "$@" --json name,bucket,link -q "$jq"
+}
+
 # Action menu for one PR number (called by gps). Merge, auto-merge and close ask first.
 _gh_pr_act() {
   local n=$1 action
@@ -395,7 +410,7 @@ _gh_pr_act() {
   case $action in
     view) _gh_paged pr view $n ;;
     diff) gh pr diff --color=always $n | _page ;;
-    "CI checks") _gh_paged pr checks $n ;;
+    "CI checks") _gh_pr_checks $n ;;
     threads) gpt $n ;;
     "logs") _gh_pr_logs $n ;;
     "cd/checkout") _gh_pr_checkout $n ;;
