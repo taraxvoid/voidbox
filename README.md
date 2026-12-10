@@ -330,10 +330,15 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   `/tmp/claude/ab/dev.sock`. The fragment's `env` points every `agent-browser`
   call at it (`AGENT_BROWSER_SOCKET_DIR=/tmp/claude/ab`, `AGENT_BROWSER_SESSION=dev`)
   and allows `Bash(agent-browser *)`, so auto mode doesn't block it as a session
-  Claude didn't start. Start the daemon from your own shell with
-  `AGENT_BROWSER_SOCKET_DIR=/tmp/claude/ab AGENT_BROWSER_IDLE_TIMEOUT_MS=0 agent-browser --session dev open about:blank`
-  and leave it running (without the idle timeout set to 0 it exits after an
-  hour of inactivity). The client passes the Claude session's sandbox proxy
+  Claude didn't start. `.local/bin/agent-browser-daemon` starts the daemon
+  with the idle timeout off (otherwise it exits after an hour of inactivity).
+  On macOS the Claude step of `install.sh` installs a LaunchAgent
+  (`.config/launchd/agent-browser-daemon.plist`, copied to
+  `~/Library/LaunchAgents`) that runs it at login, since `/tmp` is emptied on
+  reboot. launchd does not restart a daemon that dies later, and Linux has no
+  unit for it: run `agent-browser-daemon` from your own shell then. Without a
+  daemon, a sandboxed call tries to start its own, can't bind the socket, and
+  fails with "Daemon process exited during startup". The client passes the Claude session's sandbox proxy
   along, so the browser's network traffic goes through the same domain
   allowlist. The sandbox hands every Bash command fresh proxy credentials, so
   the daemon relaunches the browser (dropping open tabs, cookies set by the

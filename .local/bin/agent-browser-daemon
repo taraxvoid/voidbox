@@ -1,0 +1,16 @@
+#!/bin/sh
+# Start the agent-browser daemon that Claude's sandboxed `agent-browser` calls
+# drive, through /tmp/claude/ab/dev.sock (see README, "agent-browser"). Run at
+# login by the agent-browser-daemon LaunchAgent on macOS, or by hand when the
+# daemon has stopped. Safe to re-run: with the daemon up it only opens
+# about:blank in it.
+#
+# launchd starts this with a bare PATH, so the places install.sh may have found
+# agent-browser in (bun's global bin, Homebrew) go on it here.
+PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH
+export AGENT_BROWSER_SOCKET_DIR=/tmp/claude/ab
+# 0: never exit when idle (the default stops the daemon after an hour)
+export AGENT_BROWSER_IDLE_TIMEOUT_MS=0
+# /tmp is emptied on reboot
+mkdir -p "$AGENT_BROWSER_SOCKET_DIR"
+exec agent-browser --session dev open about:blank

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Starts Claude's agent-browser daemon at login. install.sh copies this to
+     ~/Library/LaunchAgents and loads it. The script starts the daemon in the
+     background and exits; AbandonProcessGroup keeps launchd from killing the
+     daemon when it does. launchd does not restart a daemon that dies later:
+     run agent-browser-daemon by hand then. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.dotfiles.agent-browser-daemon</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>exec "$HOME/.local/bin/agent-browser-daemon"</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>AbandonProcessGroup</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+</dict>
+</plist>
