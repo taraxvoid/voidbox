@@ -13,7 +13,7 @@ usage = "6.12.1" # mise's completions call it at tab time
 # the checksum) and tools missing from the registry. uv and bun are deliberately
 # absent: they come from their vendor installers (install.sh), and a mise copy would
 # shadow them silently in projects that don't pin a version.
-"aqua:neovim/neovim" = "0.12.7"
+"aqua:neovim/neovim" = "0.13.0"
 fzf = "0.75.0"
 ripgrep = "15.2.0"
 zoxide = "0.10.0"
