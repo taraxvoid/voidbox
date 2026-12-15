@@ -1112,7 +1112,11 @@ _gpp_branch_off() {
 _gpp_install_deps() {
   [[ -f package.json && ! -d node_modules ]] || return 0
   print -u2 -- "gpp: installing dependencies in new worktree"
-  if [[ -f pnpm-lock.yaml ]]; then
+  local pm=$(jq -r '.packageManager // "" | split("@")[0]' package.json 2>/dev/null)
+  if [[ $pm == aube || -f aube-lock.yaml ]]; then
+    # packageManager wins over a pnpm-lock.yaml that aube also reads
+    aube install --frozen-lockfile
+  elif [[ -f pnpm-lock.yaml ]]; then
     pnpm install --frozen-lockfile
   elif [[ -f yarn.lock ]]; then
     yarn install --frozen-lockfile
@@ -1122,7 +1126,7 @@ _gpp_install_deps() {
     bun install --frozen-lockfile
   else
     # no lockfile: follow package.json's packageManager field, else bun
-    case $(jq -r '.packageManager // "" | split("@")[0]' package.json 2>/dev/null) in
+    case $pm in
       pnpm) pnpm install ;;
       yarn) yarn install ;;
       npm) npm install ;;
