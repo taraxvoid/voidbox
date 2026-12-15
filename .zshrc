@@ -273,6 +273,26 @@ if (( $+commands[atuin] )); then
     done
   }
   ZSH_AUTOSUGGEST_STRATEGY=(atuin)
+  # The up/down widgets above swap the buffer for a history entry, like the stock
+  # history widgets the plugin already clears the suggestion for. Treated as
+  # ordinary edits instead, a key typed while atuin searched (up, then right)
+  # made the plugin put the old suggestion back after the new buffer, and right
+  # arrow then accepted it: "cat package.json" became "cat package.jsonpackage.json".
+  ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(_atuin_up _atuin_down)
+fi
+# Async suggestions can arrive after the buffer has moved on. The plugin strips
+# whatever buffer it finds then and shows the rest, so a stale suggestion that
+# does not start with it was shown (and accepted) whole after the buffer. Only
+# show a suggestion that extends the current buffer.
+if (( $+functions[_zsh_autosuggest_suggest] )); then
+  _zsh_autosuggest_suggest() {
+    emulate -L zsh
+    if [[ -n $1 && $1 == "$BUFFER"* ]] && (( $#BUFFER )); then
+      POSTDISPLAY=${1#"$BUFFER"}
+    else
+      POSTDISPLAY=
+    fi
+  }
 fi
 _zfind "$_brew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh && source $REPLY
 unset _brew
