@@ -58,8 +58,15 @@ alias la="ls -a"
 alias gs="git status"
 #: gb -- git branch
 alias gb="git branch"
-#: gd -- git diff
-alias gd="git diff"
+#: gd [args] -- git diff of staged + unstaged changes vs HEAD; with args, plain git diff (gd --staged, gd main, ...)
+unalias gd 2>/dev/null
+gd() {
+  if (( $# == 0 )) && git rev-parse --verify -q HEAD >/dev/null; then
+    git diff HEAD
+  else
+    git diff "$@"
+  fi
+}
 #: gdm - git diff against local main
 alias gdm="git diff main"
 #: gl -- git log, last 5 commits

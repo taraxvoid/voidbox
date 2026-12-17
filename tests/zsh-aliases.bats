@@ -994,6 +994,18 @@ gr() {
   refute grep -q -- '--web' "$HOME/gh-calls"
 }
 
+@test "gd shows staged and unstaged changes, and passes args through" {
+  r="$BATS_TEST_TMPDIR/gdrepo"
+  git init -q "$r" && cd "$r"
+  git -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+  echo a >f && git add f && git -c user.name=t -c user.email=t@t commit -q -m f
+  echo staged >>f && git add f && echo unstaged >>f
+  run zsh -fc 'source "$0"; gd' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  assert_output --partial "+staged"
+  assert_output --partial "+unstaged"
+  run zsh -fc 'source "$0"; gd --staged' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  assert_output --partial "+staged"
+  refute_output --partial "+unstaged"
 @test "gwr's picker lists the other worktrees newest commit first" {
   r=$BATS_TEST_TMPDIR/repo
   git init -q -b main "$r"
