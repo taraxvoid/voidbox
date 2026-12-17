@@ -135,6 +135,7 @@
   },
   "permissions": {
     "allow": [
+      "EnterWorktree",
       "Bash(gh api repos/*)",
       "Bash(gh api /repos/*)",
       "Bash(gh api user)",
