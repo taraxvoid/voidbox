@@ -993,3 +993,17 @@ gr() {
   assert_output --partial "no runs found for branch this-branch"
   refute grep -q -- '--web' "$HOME/gh-calls"
 }
+
+@test "gwr's picker lists the other worktrees newest commit first" {
+  r=$BATS_TEST_TMPDIR/repo
+  git init -q -b main "$r"
+  GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" git -C "$r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+  git -C "$r" worktree add -q -b old "$BATS_TEST_TMPDIR/old"
+  git -C "$r" worktree add -q -b new "$BATS_TEST_TMPDIR/new"
+  GIT_COMMITTER_DATE="2026-06-01T00:00:00Z" git -C "$BATS_TEST_TMPDIR/new" -c user.name=t -c user.email=t@t commit -q --allow-empty -m two
+  cd "$r"
+  run zsh -fc 'fzf() { cat }; git() { if [[ $1 == worktree && $2 == remove ]]; then :; else command git "$@"; fi }; source "$0"; gwr' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  [ "$status" -eq 0 ]
+  assert_line --index 0 --partial "new"
+  assert_line --index 1 --partial "old"
+}

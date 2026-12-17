@@ -2149,7 +2149,7 @@ gcm() {
 
 # gwr: git worktree remove. With args, passes them straight through (so
 # `gwr -f path` works). With none, shows an fzf picker of the other worktrees
-# (tab multi-selects, preview shows status) and removes what you pick.
+# (newest commit first, tab multi-selects, preview shows status) and removes what you pick.
 #: gwr [path] -- remove worktrees; bare, multi-pick
 unalias gwr 2>/dev/null
 gwr() {
@@ -2158,6 +2158,8 @@ gwr() {
   if (( $# )); then git worktree remove "$@"; return; fi
   picks=("${(@f)$(git worktree list --porcelain \
     | awk '/^worktree /{p=substr($0,10); n++} n>1 && /^branch /{b=substr($0,8); sub(/refs\/heads\//,"",b); print p "\t" b}' \
+    | while IFS=$'\t' read -r p b; do printf '%s\t%s\t%s\n' "$(git -C "$p" log -1 --format=%ct 2>/dev/null || print 0)" "$p" "$b"; done \
+    | sort -t$'\t' -k1,1nr -s | cut -f2- \
     | fzf --multi --delimiter='\t' --with-nth=2 --prompt='remove worktree> ' \
         --preview='git -C {1} status -sb' --preview-window=down,6)}")
   [[ -n "${picks[1]}" ]] || return 1
