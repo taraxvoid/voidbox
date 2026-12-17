@@ -351,6 +351,11 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   prompt. Keep the `dev` profile free of logins you don't want Claude to use.
 - `CF_TOKEN_ADMIN` and `CLOUDFLARE_API_TOKEN` are withheld from sandboxed commands,
   for when Claude starts from a shell where fnox has loaded them.
+- `~/Library/Preferences/cloudflare/config`, where the `cf` CLI keeps its OAuth
+  logins (one `<profile>.enc` each), is unreadable to sandboxed commands. A
+  login can carry the opt-in token write scopes, which makes it an admin
+  credential, so sandboxed `cf` works only with a `CLOUDFLARE_API_TOKEN` it is
+  handed. Its cache and directory bindings next to it stay readable.
 
 The fragment's `obsolete` lists name entries an earlier version added and that are
 now unsafe (`~/.local/share/mise` and `~/.agent-browser` in `allowWrite`, `git pull *` in

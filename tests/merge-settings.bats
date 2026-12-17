@@ -198,6 +198,8 @@ setup() {
   [ "$(jq '.sandbox.filesystem.denyWrite | index("~/**/.zshenv") != null' "$s")" = true ]
   [ "$(jq .sandbox.network.allowLocalBinding "$s")" = true ]
   [ "$(jq -r '.sandbox.credentials.files[] | select(.path == "~/.ssh") | .mode' "$s")" = deny ]
+  # cf OAuth logins can mint API tokens
+  [ "$(jq -r '.sandbox.credentials.files[] | select(.path == "~/Library/Preferences/cloudflare/config") | .mode' "$s")" = deny ]
   [ "$(jq -r '.sandbox.credentials.envVars[] | select(.name == "GITHUB_TOKEN") | .mode' "$s")" = deny ]
 }
 
