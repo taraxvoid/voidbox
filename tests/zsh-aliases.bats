@@ -95,11 +95,11 @@ z() {
   refute_output --partial "menu"
 }
 
-@test "_gh_pr_pick prints the picked PR number, yours sorted first" {
+@test "_gh_pr_pick prints the picked PR number, most recently updated first" {
   run zsh -fc '
     gh() { case "$1 $2" in
       "api user") print me ;;
-      "pr list") print -r -- "[{\"number\":3,\"title\":\"t\",\"author\":{\"login\":\"x\"},\"updatedAt\":\"2026-01-01T00:00:00Z\"},{\"number\":8,\"title\":\"u\",\"author\":{\"login\":\"me\"},\"updatedAt\":\"2026-01-01T00:00:00Z\"}]" ;;
+      "pr list") print -r -- "[{\"number\":3,\"title\":\"t\",\"author\":{\"login\":\"me\"},\"updatedAt\":\"2026-01-01T00:00:00Z\"},{\"number\":8,\"title\":\"u\",\"author\":{\"login\":\"x\"},\"updatedAt\":\"2026-02-01T00:00:00Z\"}]" ;;
     esac }
     fzf() { head -1 }
     source "$0"; _gh_pr_pick "PR> " ""' "$BATS_TEST_DIRNAME/../.zsh_aliases"
@@ -136,6 +136,19 @@ z() {
   run zsh -fc 'gh() { return 1 }; source "$0"; gwl' "$BATS_TEST_DIRNAME/../.zsh_aliases"
   assert_line --index 1 --regexp '^\* .*feat'
   refute_line --index 1 --partial $'\t'
+}
+
+@test "_gw_rows -t lists the worktree with the newest commit first" {
+  r=$BATS_TEST_TMPDIR/repo
+  git init -q -b main "$r"
+  GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" git -C "$r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+  git -C "$r" worktree add -q -b feat "$BATS_TEST_TMPDIR/wt"
+  GIT_COMMITTER_DATE="2026-06-01T00:00:00Z" git -C "$BATS_TEST_TMPDIR/wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m two
+  cd "$r"
+  run zsh -fc 'gh() { return 1 }; source "$0"; _gw_rows -t' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  [ "$status" -eq 0 ]
+  assert_line --index 0 --partial $'\tfeat\t'
+  assert_line --index 1 --partial $'\tmain\t'
 }
 
 # gwl_cache_repo: a repo with one worktree on branch feat, cwd inside it
