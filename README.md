@@ -45,10 +45,12 @@ The zsh config detects what is installed instead of branching on OS:
   column: the checkouts below the cwd (`~/projects` or one tier of it), or all of
   `~/projects` from inside a repo. `gde` shows what each repo's default branch
   has deployed to each environment, `gre` each workflow's latest run on the
-  default branch, failures first. Both are pickers with an action menu (approve a
-  waiting deployment, failed-step logs, rerun, ...) that runs the repo-scoped
-  shortcut in that repo. The rest (`gdl`, `gds`, `gps`, `grs`, ...) stay on the
-  current repo.
+  default branch, failures first, `gpe` the open PRs with their checks, failing
+  first, and `gie` the open issues, yours first. All four are pickers with an
+  action menu (approve a waiting deployment, failed-step logs, rerun, the `gps`
+  and `gis` menus, ...) that runs the repo-scoped shortcut in that repo. The rest
+  (`gdl`, `gds`, `gps`, `gis`, `grs`, ...) stay on the current repo. Editing a PR
+  or issue is in the `gps` and `gis` menus.
 - `gwc [issue] [slug]` starts an issue by hand the way Claude does: worktree
   `<N>-<slug>` on branch `worktree-<N>-<slug>` (same `worktree-create.sh`),
   pushed so `gws` counts it as tracked.
