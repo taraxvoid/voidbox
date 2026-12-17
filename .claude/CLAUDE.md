@@ -5,6 +5,7 @@
 - Prefer `rg`/`fd`/`jq`/`yq`/GNU `parallel` over grep/find/manual JSON-YAML parsing/serial loops
 - Prefer quiet/minimal-output flags (`--reporter=dot`, `--quiet`, `-q`, `--silent`, `--jq`). Go verbose only when debugging a failure.
 - Writing style: avoid stock filler words like "genuinely" and similar hedging/intensifier cruft. Never use em dashes (U+2014), en dashes (U+2013), middle dots (U+00B7), bullet dots (U+2022) or unicode arrows (U+2192 and friends), in prose, code, comments, UI strings or separators. Use plain ASCII instead: commas, parentheses, "to", a hyphen, or markdown `-` lists. Never put a period or other punctuation directly after text meant to be copied (commands, URLs, paths, flags). Reword or use a code block so the copyable text stays clean.
+- Cloudflare: use the `cf` CLI, except for `dev`, `build` and `deploy` in a project with a wrangler config and no `cloudflare.config.ts`, which stay on Wrangler (`cf` resource commands are fine there). Find commands with `cf cli search "<task>"` and preview with `--dry-run`. Sandboxed `cf` has no login (its profiles are denied to the sandbox): hand Tara commands that need her account, and she runs them with the profile `cf auth activate` bound to the project.
 
 # Git and worktrees
 

@@ -95,6 +95,10 @@
         {
           "path": "~/.npmrc",
           "mode": "deny"
+        },
+        {
+          "path": "~/Library/Preferences/cloudflare/config",
+          "mode": "deny"
         }
       ],
       "envVars": [
