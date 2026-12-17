@@ -305,7 +305,7 @@ FZF_STUB='fzf() { print -r -- "$*" >>$FZFLOG; tee -a $FZFIN | grep -E -- "$FZF_P
 
 @test "_gx_in stays in the checkout when the action moved on" {
   export LOG=$BATS_TEST_TMPDIR/act.log
-  git -C "$GWS_ROOTS/personal/one" commit -q --allow-empty -m init
+  git -C "$GWS_ROOTS/personal/one" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
   run x "$GWS_ROOTS" '_gx_in me/one git switch -q -c feature; print -r -- "now in $PWD"'
   [ "$status" -eq 0 ]
   assert_output "now in $(cd "$GWS_ROOTS" && pwd -P)/personal/one"
