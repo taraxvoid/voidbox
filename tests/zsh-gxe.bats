@@ -1,6 +1,6 @@
-# Cross-repo shortcuts (gde, gre) from .zsh_aliases: repo discovery against real
+# Cross-repo shortcuts (gde, gre, gpe, gie) from .zsh_aliases: repo discovery against real
 # git checkouts, and the tables with `gh api graphql` stubbed to canned JSON
-# ($Q1 for gde's first request, $Q2 for its second, $QR for gre). Each query
+# ($Q1 for gde's first request, $Q2 for its second, $QR for gre, $QP for gpe, $QI for gie). Each query
 # sent is appended to $QLOG.
 load assert
 
@@ -45,6 +45,29 @@ setup() {
       {"abbreviatedOid":"eee5555","checkSuites":{"nodes":[
         {"status":"COMPLETED","conclusion":"FAILURE","workflowRun":{"databaseId":200,"createdAt":"2026-11-29T12:00:00Z","event":"push","workflow":{"databaseId":4,"name":"CI"}}}]}}]}}}},
     "r3":null}}'
+  export QP='{"data":{"viewer":{"login":"me"},
+    "r0":{"nameWithOwner":"me/one","isArchived":false,"pullRequests":{"nodes":[
+      {"number":7,"title":"green\tone","isDraft":false,"author":{"login":"me"},"reviewDecision":"APPROVED","updatedAt":"2026-11-29T10:00:00Z",
+        "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}},
+      {"number":5,"title":"red one","isDraft":false,"author":{"login":"renovate"},"reviewDecision":"CHANGES_REQUESTED","updatedAt":"2026-11-28T10:00:00Z",
+        "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}}]}},
+    "r1":{"nameWithOwner":"me/two","isArchived":true,"pullRequests":{"nodes":[
+      {"number":1,"title":"archived","isDraft":false,"author":{"login":"me"},"reviewDecision":null,"updatedAt":"2026-11-28T10:00:00Z",
+        "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}}]}},
+    "r2":{"nameWithOwner":"org/three","isArchived":false,"pullRequests":{"nodes":[
+      {"number":9,"title":"waiting","isDraft":true,"author":{"login":"bot"},"reviewDecision":"REVIEW_REQUIRED","updatedAt":"2026-11-29T09:00:00Z",
+        "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"EXPECTED"}}}]}},
+      {"number":8,"title":"no checks","isDraft":false,"author":null,"reviewDecision":null,"updatedAt":"2026-11-29T09:00:00Z",
+        "commits":{"nodes":[{"commit":{"statusCheckRollup":null}}]}}]}},
+    "r3":null}}'
+  export QI='{"data":{"viewer":{"login":"me"},
+    "r0":{"nameWithOwner":"me/one","isArchived":false,"issues":{"nodes":[
+      {"number":3,"title":"newest, not mine","author":{"login":"other"},"assignees":{"nodes":[]},"labels":{"nodes":[]},"updatedAt":"2026-11-29T12:00:00Z"},
+      {"number":2,"title":"by me","author":{"login":"me"},"assignees":{"nodes":[]},"labels":{"nodes":[{"name":"bug"},{"name":"ux"}]},"updatedAt":"2026-11-20T10:00:00Z"}]}},
+    "r1":{"nameWithOwner":"org/three","isArchived":false,"issues":{"nodes":[
+      {"number":4,"title":"assigned to me","author":{"login":"other"},"assignees":{"nodes":[{"login":"pal"},{"login":"me"}]},"labels":{"nodes":[]},"updatedAt":"2026-11-01T10:00:00Z"},
+      {"number":1,"title":"older","author":{"login":"other"},"assignees":{"nodes":[{"login":"pal"}]},"labels":{"nodes":[]},"updatedAt":"2026-11-02T10:00:00Z"}]}},
+    "r2":null}}'
 }
 
 # checkout <tier/name> <origin url>: a main checkout under $GWS_ROOTS
@@ -60,7 +83,9 @@ x() {
       [[ "$1 $2" == "api graphql" ]] || return 1
       local q=${4#query=} out
       print -r -- $q >>$QLOG
-      if [[ $q == *"environments(first"* ]]; then out=$Q1
+      if [[ $q == *"pullRequests("* ]]; then out=$QP
+      elif [[ $q == *"issues("* ]]; then out=$QI
+      elif [[ $q == *"environments(first"* ]]; then out=$Q1
       elif [[ $q == *deployments* ]]; then out=$Q2
       else out=$QR; fi
       print -r -- $out
@@ -213,4 +238,91 @@ FZF_STUB='fzf() { print -r -- "$*" >>$FZFLOG; tee -a $FZFIN | grep -E -- "$FZF_P
   [ "$status" -eq 1 ]
   [ "$(head -1 "$FZFIN")" = 'watch (grw)' ]
   refute grep -q '^failed logs' "$FZFIN"
+}
+
+@test "gpe -l shows open PRs across repos, failing checks first" {
+  run x "$GWS_ROOTS" 'gpe -l'
+  [ "$status" -eq 0 ]
+  refute_output --partial $'\e'
+  assert_line --index 0 --regexp '^REPO +PR +CHECKS +REVIEW +BY +AGE +TITLE$'
+  assert_line --index 1 --regexp '^me/one +5 +failure +changes_requested +renovate +[0-9]+d +red one$'
+  # EXPECTED (a required check not reported yet) counts as pending; drafts say so
+  assert_line --index 2 --regexp '^org/three +9 +pending +draft +bot +'
+  # your own PR says "you", tabs in a title become spaces
+  assert_line --index 3 --regexp '^me/one +7 +success +approved +you +[0-9]+d +green one$'
+  assert_line --index 4 --regexp '^org/three +8 +none +none +ghost +'
+  # archived repos drop out
+  refute_output --partial "me/two"
+  [ "${#lines[@]}" -eq 5 ]
+}
+
+@test "gpe asks for the viewer and every repo in one request" {
+  x "$GWS_ROOTS" 'gpe -l' >/dev/null
+  [ "$(wc -l <"$QLOG")" -ge 1 ]
+  run cat "$QLOG"
+  assert_output --partial 'viewer { login }'
+  assert_output --partial 'repository(owner: "me", name: "two")'
+  assert_output --partial 'repository(owner: "org", name: "three")'
+  [ "$(grep -c 'viewer' "$QLOG")" -eq 1 ]
+}
+
+@test "gpe says so when nothing is open" {
+  QP='{"data":{"viewer":{"login":"me"},"r0":{"nameWithOwner":"me/one","isArchived":false,"pullRequests":{"nodes":[]}}}}' \
+    run x "$GWS_ROOTS" gpe
+  [ "$status" -eq 0 ]
+  assert_output "No open PRs."
+}
+
+@test "gie -l shows open issues across repos, assigned to you first, then yours, then by update" {
+  run x "$GWS_ROOTS" 'gie -l'
+  [ "$status" -eq 0 ]
+  refute_output --partial $'\e'
+  assert_line --index 0 --regexp '^REPO +ISSUE +BY +ASSIGNED +LABELS +AGE +TITLE$'
+  assert_line --index 1 --regexp '^org/three +4 +other +pal,you +- +[0-9]+d +assigned to me$'
+  assert_line --index 2 --regexp '^me/one +2 +you +- +bug,ux +[0-9]+d +by me$'
+  assert_line --index 3 --regexp '^me/one +3 +other +- +- +'
+  assert_line --index 4 --regexp '^org/three +1 +other +pal +- +'
+  [ "${#lines[@]}" -eq 5 ]
+}
+
+@test "gie off a terminal prints the same table" {
+  run x "$GWS_ROOTS" gie
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(x "$GWS_ROOTS" 'gie -l')" ]
+}
+
+@test "the gpe pick opens the gps action menu from that repo's checkout, then comes back" {
+  export FZFLOG=$BATS_TEST_TMPDIR/fzf.log FZFIN=$BATS_TEST_TMPDIR/fzf.in FZF_PICK=$'^org/three\t9\t' LOG=$BATS_TEST_TMPDIR/act.log
+  run x "$GWS_ROOTS" "$FZF_STUB"'[[ -t 1 ]] || { _gx_list() { return 1 } }
+    _gh_pr_act() { print -r -- "$GH_REPO $PWD $*" >>$LOG }
+    gpe; print -r -- "back in $PWD"'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$LOG")" = "org/three $(cd "$GWS_ROOTS" && pwd -P)/work/three 9" ]
+  assert_output --partial "org/three#9"
+  assert_output --partial "back in $GWS_ROOTS"
+  grep -Fq -- 'gh pr checks {2} -R {1}' "$FZFLOG"
+}
+
+@test "_gx_in stays in the checkout when the action moved on" {
+  export LOG=$BATS_TEST_TMPDIR/act.log
+  git -C "$GWS_ROOTS/personal/one" commit -q --allow-empty -m init
+  run x "$GWS_ROOTS" '_gx_in me/one git switch -q -c feature; print -r -- "now in $PWD"'
+  [ "$status" -eq 0 ]
+  assert_output "now in $(cd "$GWS_ROOTS" && pwd -P)/personal/one"
+}
+
+@test "the gie pick opens the gis action menu in that repo" {
+  export FZFLOG=$BATS_TEST_TMPDIR/fzf.log FZFIN=$BATS_TEST_TMPDIR/fzf.in FZF_PICK=$'^me/one\t2\t' LOG=$BATS_TEST_TMPDIR/act.log
+  run x "$GWS_ROOTS" "$FZF_STUB"'[[ -t 1 ]] || { _gx_list() { return 1 } }
+    _gh_issue_act() { print -r -- "$GH_REPO $PWD $*" >>$LOG }
+    gie'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$LOG")" = "me/one $(cd "$GWS_ROOTS" && pwd -P)/personal/one 2" ]
+}
+
+@test "the gps action menu offers edit" {
+  export FZFLOG=$BATS_TEST_TMPDIR/fzf.log FZFIN=$BATS_TEST_TMPDIR/fzf.in FZF_PICK='^edit$' LOG=$BATS_TEST_TMPDIR/gh.log
+  run zsh -fc "$FZF_STUB"'gh() { print -r -- "$*" >>$LOG }; source "$0"; _gh_pr_act 12' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$LOG")" = "pr edit 12" ]
 }
