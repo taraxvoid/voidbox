@@ -675,7 +675,7 @@ gid() {
   mkdir -p "$d"
   cd "$d" || return
   zsh -fc '
-    for pm in pnpm yarn npm bun; do eval "$pm() { print -r -- \"$pm \$*\"; return \${FAIL:-0}; }"; done
+    for pm in pnpm yarn npm bun aube; do eval "$pm() { print -r -- \"$pm \$*\"; return \${FAIL:-0}; }"; done
     source "$0"
     '"$1" "$BATS_TEST_DIRNAME/../.zsh_aliases"
 }
@@ -693,6 +693,10 @@ gid() {
   assert_output --partial "pnpm install"
   run gid 'echo {} >package.json; _gpp_install_deps'
   assert_output --partial "bun install"
+  run gid 'echo "{\"packageManager\":\"aube@1.0.0\"}" >package.json; : >pnpm-lock.yaml; _gpp_install_deps'
+  assert_output --partial "aube install --frozen-lockfile"
+  run gid 'echo {} >package.json; : >aube-lock.yaml; _gpp_install_deps'
+  assert_output --partial "aube install --frozen-lockfile"
 }
 
 @test "_gpp_install_deps skips without package.json or with node_modules, and warns (returns 0) on failure" {
