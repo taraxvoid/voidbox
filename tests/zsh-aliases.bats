@@ -1006,6 +1006,7 @@ gr() {
   run zsh -fc 'source "$0"; gd --staged' "$BATS_TEST_DIRNAME/../.zsh_aliases"
   assert_output --partial "+staged"
   refute_output --partial "+unstaged"
+}
 @test "gwr's picker lists the other worktrees newest commit first" {
   r=$BATS_TEST_TMPDIR/repo
   git init -q -b main "$r"
