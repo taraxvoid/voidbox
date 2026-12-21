@@ -405,11 +405,12 @@ _gh_pr_checks() {
 _gh_pr_act() {
   local n=$1 action
   action=$(printf '%s\n' automerge browser "cd/checkout" "CI checks" close comment \
-    dequeue diff logs "queue status" "merge (commit)" "merge (squash)" ready review "rerun all" "rerun failed" "review (approve)" threads "update (base)" view watch \
+    dequeue diff edit logs "queue status" "merge (commit)" "merge (squash)" ready review "rerun all" "rerun failed" "review (approve)" threads "update (base)" view watch \
     | fzf --prompt="#$n> " --height=~40%) || return 1
   case $action in
     view) _gh_paged pr view $n ;;
     diff) gh pr diff --color=always $n | _page ;;
+    edit) gh pr edit $n ;;
     "CI checks") _gh_pr_checks $n ;;
     threads) gpt $n ;;
     "logs") _gh_pr_logs $n ;;
@@ -988,7 +989,7 @@ gre() {
 # pick an open PR first (same rows as gps) and run on that. Otherwise plain gh.
 # _gh_pr_cmd -m ...: the picker multi-selects with tab and runs on each pick in
 # turn (for one-shot verbs like approve or ready, not interactive ones).
-unalias gpv gpw gpb gpe gpr gprd gpma gpc gpa gpu gpdn 2>/dev/null
+unalias gpv gpw gpb gpr gprd gpma gpc gpa gpu gpdn 2>/dev/null
 _gh_pr_cmd() {
   local sub n a rc=0
   local -a gh_cmd=(gh) multi picks
@@ -1017,8 +1018,6 @@ gpv() { _gh_pr_cmd view "$@" }
 gpw() { _gh_pr_cmd "checks --watch" "$@" }
 #: gpb [pr] -- open a PR in the browser; bare, this branch's PR, else pick, tab for several
 gpb() { _gh_pr_cmd -m "view --web" "$@" }
-#: gpe [pr] -- edit a PR (title, body, labels, reviewers...); bare, this branch's PR, else pick one
-gpe() { _gh_pr_cmd edit "$@" }
 #: gprd [pr] -- mark a draft PR ready for review; bare, this branch's PR, else pick, tab for several
 gprd() { _gh_pr_cmd -m ready "$@" }
 #: gpr [pr] -- review a PR (approve, comment or request changes); bare, this branch's PR, else pick one
@@ -1242,8 +1241,8 @@ _gd_table() {
     function paint(code, s) { return (color && code != "") ? "\033[" code "m" s "\033[0m" : s }
     function scode(s) {
       if (s ~ /^(success|can-approve|approved)$/) return "32"
-      if (s ~ /^(failure|error|rejected)$/) return "31"
-      if (s ~ /^(in_progress|queued|pending|waiting)$/) return "33"
+      if (s ~ /^(failure|error|rejected|changes_requested)$/) return "31"
+      if (s ~ /^(in_progress|queued|pending|waiting|review_required)$/) return "33"
       return "2"
     }
     BEGIN { split(spec, sp, ",") }
@@ -1331,15 +1330,17 @@ gdl() {
   pick=$(_gd_pick "deploy${1:+ $1}> " 'enter: summary and history' "$out") && [[ -n $pick ]] || return 1
   _gd_show 1 '{owner}/{repo}' ${pick%%$'\t'*} | _page
 }
-# Cross-repo shortcuts (g<area>e, "everywhere": gde, gre): one view over many
-# repos with a REPO column, so there is no cd-ing into each. They cover the main
-# checkouts below the cwd (one or two levels down, like ~/projects/<tier>/<repo>),
-# or every one under $GWS_ROOTS (default ~/projects) from inside a repo or where
-# there are none below. Each makes one or two GraphQL requests in all, with an
-# aliased repository(...) per repo. Actions on a row run the repo-scoped
-# shortcuts with GH_REPO set, which gh uses for {owner}/{repo} and -R.
-# _gx_repos: owner/name of each GitHub repo in scope, sorted and unique.
-_gx_repos() {
+# Cross-repo shortcuts (g<area>e, "everywhere": gde, gre, gpe, gie): one view
+# over many repos with a REPO column, so there is no cd-ing into each. They cover
+# the main checkouts below the cwd (one or two levels down, like
+# ~/projects/<tier>/<repo>), or every one under $GWS_ROOTS (default ~/projects)
+# from inside a repo or where there are none below. Each makes one or two GraphQL
+# requests in all, with an aliased repository(...) per repo. Actions on a row run
+# the repo-scoped shortcuts with GH_REPO set, which gh uses for {owner}/{repo}
+# and -R (gpe and gie also from that repo's checkout, see _gx_in).
+# _gx_dirs: "owner/name<TAB>absolute dir" for each main checkout in scope whose
+# origin is on GitHub.
+_gx_dirs() {
   local d url
   local -a dirs match
   git rev-parse --git-dir >/dev/null 2>&1 || dirs=(*/.git(N/:h) */*/.git(N/:h))
@@ -1347,8 +1348,27 @@ _gx_repos() {
   for d in $dirs; do
     url=$(git -C $d remote get-url origin 2>/dev/null) || continue
     [[ $url =~ 'github\.com[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/?$' ]] \
-      && print -r -- "$match[1]/${match[2]%.git}"
-  done | sort -u
+      && print -r -- "$match[1]/${match[2]%.git}"$'\t'${d:a}
+  done
+}
+# _gx_repos: owner/name of each GitHub repo in scope, sorted and unique.
+_gx_repos() { _gx_dirs | cut -f1 | sort -u }
+# _gx_in <owner/name> <cmd...>: run a repo-scoped shortcut for a cross-repo row,
+# with GH_REPO set and from that repo's checkout, for the actions that need the
+# local clone (checkout, gwc, cw). Afterwards it goes back to where it started,
+# unless the command moved on: cd'd elsewhere or switched the checkout's branch.
+# Call it before cd-ing anywhere: it looks the checkout up in the cwd's scope.
+_gx_in() {
+  local repo=$1 dir start=$PWD branch rc
+  shift
+  dir=$(_gx_dirs | awk -F'\t' -v r=$repo '$1 == r { print $2; exit }')
+  if [[ -z $dir ]]; then GH_REPO=$repo "$@"; return; fi
+  cd $dir || return
+  branch=$(git branch --show-current 2>/dev/null)
+  GH_REPO=$repo "$@"
+  rc=$?
+  [[ $PWD == $dir && $(git branch --show-current 2>/dev/null) == $branch ]] && cd $start
+  return $rc
 }
 # _gx_repo_query <fields>: GraphQL selections "r0: repository(...) { fields } r1: ..."
 # for the owner/name lines on stdin; prints nothing when there are none.
@@ -1462,6 +1482,93 @@ gde() {
   prev="zsh -fc 'source \"\$0\"; _gd_show 1 \"\$1\" \"\$2\"' ${(q)_zsh_aliases_file} {1} {2}"
   pick=$(_gx_pick 'deployed> ' $_gde_head $_gde_spec $prev "$rows") || return 1
   _gde_act "$pick"
+}
+# _gx_viewer_rows_jq: the jq prefix for gpe and gie. Binds $me to your login
+# (the query asks for viewer { login } alongside the repos) and streams the
+# unarchived repos, skipping the ones gh could not see.
+typeset -g _gx_viewer_rows_jq=$_gd_age_jq'
+  def title: (.title | gsub("[\t\r\n]"; " "))[0:70];
+  .viewer.login as $me
+  | [to_entries[] | select(.key | test("^r[0-9]+$")) | .value | select(. != null and (.isArchived | not))'
+# gpe: open PRs across repos (the last 50 updated per repo), failing checks
+# first, then pending, then the rest. CHECKS is the head commit's rollup;
+# REVIEW is draft or the review decision. One GraphQL request. The picker
+# previews the PR and its checks; enter opens the gps action menu in that repo.
+typeset -g _gpe_head=$'REPO\tPR\tCHECKS\tREVIEW\tBY\tAGE\tTITLE'
+typeset -g _gpe_spec=',,S,S,,2,'
+typeset -g _gpe_fields='nameWithOwner isArchived pullRequests(states: OPEN, first: 50,
+  orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number title isDraft author { login }
+  reviewDecision updatedAt commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } }'
+typeset -g _gpe_jq=$_gx_viewer_rows_jq'
+    | .nameWithOwner as $r | .pullRequests.nodes[]
+    | ((.commits.nodes[0].commit.statusCheckRollup.state // "none") | ascii_downcase
+       | if . == "expected" then "pending" else . end) as $ck
+    | [$r, (.number | tostring), $ck,
+       (if .isDraft then "draft" else (.reviewDecision // "none" | ascii_downcase) end),
+       (if .author.login == $me then "you" else (.author.login // "ghost") end),
+       (.updatedAt | age), title]]
+  | sort_by((.[2] | if IN("failure", "error") then 0 elif . == "pending" then 1 else 2 end),
+      .[0], (.[1] | tonumber))[] | @tsv'
+_gpe_rows() {
+  local q data
+  q=$(_gx_repos | _gx_repo_query $_gpe_fields)
+  [[ -n $q ]] || return 0
+  data=$(_gx_query "viewer { login } $q") || return
+  print -r -- "$data" | jq -r $_gpe_jq
+}
+#: gpe [-l] -- across repos (below the cwd, else ~/projects): open PRs with checks and review, failing first; fzf picker, then the gps action menu in that repo; -l prints the table
+unalias gpe 2>/dev/null
+gpe() {
+  local list=0 rows pick
+  local -a f
+  [[ ${1:-} == (-l|--list) ]] && list=1
+  rows=$(_gpe_rows) || return
+  _gx_list $list "No open PRs." $_gpe_head $_gpe_spec "$rows" && return
+  pick=$(_gx_pick 'PR> ' $_gpe_head $_gpe_spec \
+    'GH_FORCE_TTY=$FZF_PREVIEW_COLUMNS gh pr view {2} -R {1}; echo; gh pr checks {2} -R {1}' "$rows") || return 1
+  f=("${(@ps:\t:)pick}")
+  print -ru2 -- "${f[1]}#${f[2]}"
+  _gx_in ${f[1]} _gh_pr_act ${f[2]}
+}
+# gie: open issues across repos (the last 50 updated per repo), those assigned
+# to you first, then yours, then the most recently updated. One GraphQL
+# request. The picker previews the issue; enter opens the gis action menu in
+# that repo (start a worktree, claude, close, ...).
+typeset -g _gie_head=$'REPO\tISSUE\tBY\tASSIGNED\tLABELS\tAGE\tTITLE'
+typeset -g _gie_spec=',,,,36,2,'
+typeset -g _gie_fields='nameWithOwner isArchived issues(states: OPEN, first: 50,
+  orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number title author { login }
+  assignees(first: 10) { nodes { login } } labels(first: 10) { nodes { name } } updatedAt } }'
+typeset -g _gie_jq=$_gx_viewer_rows_jq'
+    | .nameWithOwner as $r | .issues.nodes[]
+    | [.assignees.nodes[].login] as $as
+    | {mine: ($as | index($me) != null), by_me: (.author.login == $me), t: (.updatedAt | fromdateiso8601),
+       row: [$r, (.number | tostring),
+         (if .author.login == $me then "you" else (.author.login // "ghost") end),
+         (if ($as | length) == 0 then "-" else ($as | map(if . == $me then "you" else . end) | join(",")) end),
+         ([.labels.nodes[].name] | if length == 0 then "-" else join(",") end),
+         (.updatedAt | age), title]}]
+  | sort_by((.mine | not), (.by_me | not), -.t)[] | .row | @tsv'
+_gie_rows() {
+  local q data
+  q=$(_gx_repos | _gx_repo_query $_gie_fields)
+  [[ -n $q ]] || return 0
+  data=$(_gx_query "viewer { login } $q") || return
+  print -r -- "$data" | jq -r $_gie_jq
+}
+#: gie [-l] -- across repos (below the cwd, else ~/projects): open issues, yours first; fzf picker, then the gis action menu in that repo; -l prints the table
+unalias gie 2>/dev/null
+gie() {
+  local list=0 rows pick
+  local -a f
+  [[ ${1:-} == (-l|--list) ]] && list=1
+  rows=$(_gie_rows) || return
+  _gx_list $list "No open issues." $_gie_head $_gie_spec "$rows" && return
+  pick=$(_gx_pick 'issue> ' $_gie_head $_gie_spec \
+    'GH_FORCE_TTY=$FZF_PREVIEW_COLUMNS gh issue view {2} -R {1}' "$rows") || return 1
+  f=("${(@ps:\t:)pick}")
+  print -ru2 -- "${f[1]}#${f[2]}"
+  _gx_in ${f[1]} _gh_issue_act ${f[2]}
 }
 #: gdv [id] -- summary and status history of a deployment (oldest first, log urls); bare on a terminal, an fzf picker
 unalias gdv 2>/dev/null
@@ -2168,13 +2275,13 @@ gwr() {
 
 # fzf pickers: these run their usual command when given args and fall back to an
 # fzf picker when called bare (like gwo and gwr). `gh issue` needs a number, so
-# bare giv/gib/gie/gix/gic use the current worktree-<N>-<slug> branch's issue
+# bare giv/gib/gix/gic use the current worktree-<N>-<slug> branch's issue
 # N, else (or with -p/--pick) pick an open issue first. gix (close) always asks
 # first, even with an explicit number, unless given -y/--yes, and takes a closing
 # comment as a plain argument (gix 4 'done in #5'). gh already prompts on its own
 # for `gh run view/cancel/download/rerun` and `gh workflow run`.
 # (gid, `gh issue develop`, is gone: gwc starts an issue in a worktree instead.)
-unalias giv giw gib gie gix gic gicm gid gco 2>/dev/null
+unalias giv giw gib gix gic gicm gid gco 2>/dev/null
 _gi() { # _gi "<gh issue subcommand + flags>" [args...]
   local sub=$1 n; shift
   if [[ ${1:-} == (-p|--pick) ]]; then
@@ -2194,8 +2301,6 @@ _gi() { # _gi "<gh issue subcommand + flags>" [args...]
 giv() { _gi view "$@" }
 #: gib [issue] -- open an issue in the browser; bare, this branch's issue, else pick one
 gib() { _gi "view --web" "$@" }
-#: gie [issue] -- edit an issue; bare, this branch's issue, else pick one
-gie() { _gi edit "$@" }
 #: gix [issue] [comment] -- close an issue (always confirms, -y skips); bare, this branch's issue, else pick, tab for several
 gix() {
   local a n yes=0
