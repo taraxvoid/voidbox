@@ -25,7 +25,8 @@ changed_files() {
     # a new branch has no remote commit, and a rewritten one may not be local
     git cat-file -e "$remote_sha^{commit}" 2>/dev/null && base=$remote_sha ||
       base=$(git merge-base origin/main "$sha")
-    git diff --name-only --no-renames "$base...$sha"
+    # two dots: a force push also drops what only the remote commit has
+    git diff --name-only --no-renames "$base" "$sha"
   done
 }
 
