@@ -29,4 +29,5 @@ pre-commit:
 pre-push:
   commands:
     bats:
-      run: scripts/bats-changed.sh {push_files}
+      use_stdin: true # the refs being pushed
+      run: scripts/bats-changed.sh

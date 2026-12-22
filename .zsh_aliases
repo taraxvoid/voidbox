@@ -233,9 +233,9 @@ _confirm() {
   # print the prompt ourselves: zsh's `read -q "?prompt"` drops it without a tty
   # (as in CI), and a silent default-no is a bad way to ask
   print -nu2 -- "$1 [y/N] "
-  # -u0: plain `read -q` reads the terminal, so a test run from one waits for a
-  # key even with stdin redirected
-  read -q -u0
+  # plain `read -q` reads the terminal even with stdin redirected, so a test run
+  # from one would wait for a key. Redirected stdin is a no, never an approval.
+  [[ -t 0 ]] && read -q
   r=$?
   echo
   return $r
