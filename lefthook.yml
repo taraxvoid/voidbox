@@ -25,3 +25,8 @@ pre-commit:
       run: typos --force-exclude {staged_files}
     private-strings:
       run: scripts/check-private-strings.sh
+
+pre-push:
+  commands:
+    bats:
+      run: scripts/bats-changed.sh {push_files}

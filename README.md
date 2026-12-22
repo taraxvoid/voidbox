@@ -126,6 +126,8 @@ Tool versions are pinned in `mise.toml` (`mise install`, then `lefthook install`
 on the shell scripts, `zsh -n` on the zsh files, `jactionlint` and `zizmor` on the
 workflows, `typos` on everything (exceptions in `_typos.toml`), and a staged-diff
 `gitleaks` scan.
+On pre-push, `scripts/bats-changed.sh` runs the bats tests matching the pushed files
+(the changed tests and those naming a changed file); CI runs the whole suite.
 `scripts/check-ssh.sh` guards `.ssh/config` (linked to `~/.ssh/config`): it is the only
 file allowed under `.ssh/`, with no key material, only allowlisted directives (no
 `ProxyCommand`, `LocalCommand`, `SetEnv`, ...) and `IdentityFile` paths under `~/.ssh/`.
