@@ -26,7 +26,7 @@ nav() {
     BUFFER=$BUF
     for w in ${=KEYS}; do
       _atuin_nav $w
-      LASTWIDGET=_atuin_$w
+      LASTWIDGET=atuin-prefix-$w
       print -r -- "$BUFFER"
     done'
 }

@@ -51,7 +51,7 @@ jobs:
 
       - name: zsh syntax
         run: |
-          sudo apt-get install -y -qq zsh
+          sudo apt-get install -y -qq zsh zsh-autosuggestions
           zsh -n .zshrc .zshenv .zsh_aliases
 
       - name: bats assertions (none that macOS bash would ignore)

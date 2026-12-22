@@ -41,7 +41,32 @@ suggest() {
   assert_output "[]"
 }
 
-@test "atuin up/down widgets clear the suggestion instead of keeping it" {
-  run grep -F 'ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(_atuin_up _atuin_down)' "$zshrc"
-  [ "$status" -eq 0 ]
+# Binds the real plugin over the widgets .zshrc defines. A grep of the config is
+# not enough: the plugin silently skips some widget names (_*).
+@test "the plugin wraps the atuin up/down widgets to clear the suggestion" {
+  plugin=
+  for f in /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh \
+    /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh; do
+    [ -r "$f" ] && plugin=$f && break
+  done
+  [ -n "$plugin" ] || skip "zsh-autosuggestions is not installed"
+
+  widgets=$BATS_TEST_TMPDIR/widgets.zsh
+  grep -E '^  (zle -N [a-z_-]*(up|down)|ZSH_AUTOSUGGEST_CLEAR_WIDGETS\+=)' "$zshrc" >"$widgets"
+  keys=$(sed -n 's/.*do bindkey \$_k \([a-z_-]*atuin[a-z_-]*\); done$/\1/p' "$zshrc")
+  [ -n "$keys" ]
+
+  PLUGIN=$plugin F=$widgets KEYS=$keys run zsh -f -c '
+    zmodload zsh/zle
+    source $PLUGIN
+    source $F
+    _zsh_autosuggest_bind_widgets
+    for w in ${=KEYS}; do
+      print -r -- "$w ${${widgets[$w]}%%_[0-9]*}"
+    done'
+  assert_success
+  assert_output "atuin-prefix-up user:_zsh_autosuggest_bound
+atuin-prefix-down user:_zsh_autosuggest_bound"
+  run grep -F 'CLEAR_WIDGETS+=(atuin-prefix-up atuin-prefix-down)' "$zshrc"
+  assert_success
 }
