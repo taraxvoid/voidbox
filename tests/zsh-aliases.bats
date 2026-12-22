@@ -464,6 +464,8 @@ zb() {
   assert_output --partial "Close #7 and delete its branch?"
   run grep -c 'pr close' "$HOME/gh-calls"
   [ "$output" = 0 ]
+  PR=7 run zb 'gpx <<<y; cat "$HOME/gh-calls"'
+  assert_output --partial "gh pr close 7 --delete-branch"
   PR=7 run zb 'gpx -y; cat "$HOME/gh-calls"'
   assert_output --partial "gh pr close 7 --delete-branch"
   run zb 'gpx --yes -c bye 9; cat "$HOME/gh-calls"'
