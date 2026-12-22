@@ -152,6 +152,29 @@ x() {
   assert_output "GitHub query failed"
 }
 
+@test "a query that gets no data is retried once" {
+  run zsh -fc 'gh() {
+      print x >>$QLOG
+      if [[ $(wc -l <$QLOG) -eq 1 ]]; then print -u2 "gh: HTTP 504"; return 1; fi
+      print -r -- "$QP" }
+    source "$0"; cd "$GWS_ROOTS"; gpe -l' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  [ "$status" -eq 0 ]
+  assert_line --index 0 --regexp '^REPO +PR '
+  refute_output --partial "failed"
+  [ "$(wc -l <"$QLOG")" -eq 2 ]
+}
+
+@test "a query that fails twice says why and leaves no temp file" {
+  export TMPDIR=$BATS_TEST_TMPDIR/tmp
+  mkdir "$TMPDIR"
+  run zsh -fc 'gh() { print x >>$QLOG; print -u2 "gh: HTTP 504"; return 1 }
+    source "$0"; cd "$GWS_ROOTS"; gpe -l' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  [ "$status" -eq 1 ]
+  assert_output "GitHub query failed: HTTP 504"
+  [ "$(wc -l <"$QLOG")" -eq 2 ]
+  [ -z "$(ls -A "$TMPDIR")" ]
+}
+
 @test "gre -l shows each workflow's latest default-branch run, failures first" {
   run x "$GWS_ROOTS" 'gre -l'
   [ "$status" -eq 0 ]

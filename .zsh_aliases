@@ -1387,11 +1387,19 @@ _gx_repo_query() {
 # _gx_query <selections>: run "query { selections }" and print its data object.
 # A repo gh can't see (renamed, deleted, no access) is null in it rather than
 # failing the rest: gh exits 1 on such partial errors but still prints the data.
+# No data at all gets one retry, since GitHub cuts slow queries off after about
+# 10s and a repeat is often faster. If that fails too, it prints gh's reason.
 _gx_query() {
-  local out
-  out=$(gh api graphql -f query="query { $1 }" 2>/dev/null)
-  print -r -- "$out" | jq -ce '.data // empty' 2>/dev/null && return
-  print -u2 "GitHub query failed"
+  local out err log try
+  log=$(mktemp) || return
+  {
+    for try in 1 2; do
+      out=$(gh api graphql -f query="query { $1 }" 2>$log)
+      print -r -- "$out" | jq -ce '.data // empty' 2>/dev/null && return
+    done
+    err=$(head -n 1 $log)
+  } always { command rm -f $log }
+  print -u2 -r -- "GitHub query failed${err:+: ${err#gh: }}"
   return 1
 }
 # _gx_pick <prompt> <head> <spec> <preview> <rows>: fzf over rows whose first two
