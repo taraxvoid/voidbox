@@ -1,4 +1,4 @@
-# Cross-repo shortcuts (gde, gre, gpe, gie) from .zsh_aliases: repo discovery against real
+# Cross-repo shortcuts (gde, gre, gpe, gme, gie) from .zsh_aliases: repo discovery against real
 # git checkouts, and the tables with `gh api graphql` stubbed to canned JSON
 # ($Q1 for gde's first request, $Q2 for its second, $QR for gre, $QP for gpe, $QI for gie). Each query
 # sent is appended to $QLOG.
@@ -348,4 +348,45 @@ FZF_STUB='fzf() { print -r -- "$*" >>$FZFLOG; tee -a $FZFIN | grep -E -- "$FZF_P
   run zsh -fc "$FZF_STUB"'gh() { print -r -- "$*" >>$LOG }; source "$0"; _gh_pr_act 12' "$BATS_TEST_DIRNAME/../.zsh_aliases"
   [ "$status" -eq 0 ]
   [ "$(cat "$LOG")" = "pr edit 12" ]
+}
+
+# gme needs a terminal: GME swaps that check out, and stubs gpm to log its args
+# and fail for the repo $FAIL
+GME='functions[gme]=${functions[gme]/-t 1/-n 1}
+  gpm() { print -r -- "$*" >>$LOG; [[ $2 != ${FAIL:-} ]] }
+'
+
+@test "gme runs gpm once per picked repo, with that repo's PRs and the flags" {
+  export FZFLOG=$BATS_TEST_TMPDIR/fzf.log FZFIN=$BATS_TEST_TMPDIR/fzf.in LOG=$BATS_TEST_TMPDIR/gpm.log
+  export FZF_PICK=$'^(me/one\t(5|7)|org/three\t9)\t'
+  run x "$GWS_ROOTS" "$FZF_STUB$GME"'gme --no-auto -t "a subject"'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$LOG")" = "$(printf '%s\n' '-R me/one 5 7 --no-auto -t a subject' '-R org/three 9 --no-auto -t a subject')" ]
+  grep -Fq -- '--multi' "$FZFLOG"
+}
+
+@test "gme carries on after a failed repo, but stops there with -y" {
+  export FZFLOG=$BATS_TEST_TMPDIR/fzf.log FZFIN=$BATS_TEST_TMPDIR/fzf.in LOG=$BATS_TEST_TMPDIR/gpm.log
+  export FZF_PICK=$'^(me/one\t5|org/three\t9)\t' FAIL=me/one
+  run x "$GWS_ROOTS" "$FZF_STUB$GME"'gme'
+  [ "$status" -eq 1 ]
+  [ "$(wc -l <"$LOG")" -eq 2 ]
+  rm "$LOG"
+  run x "$GWS_ROOTS" "$FZF_STUB$GME"'gme -y'
+  [ "$status" -eq 1 ]
+  [ "$(cat "$LOG")" = "-R me/one 5 -y" ]
+}
+
+@test "gme merges nothing when the pick is cancelled, a PR is named or there is no terminal" {
+  export FZFLOG=$BATS_TEST_TMPDIR/fzf.log FZFIN=$BATS_TEST_TMPDIR/fzf.in LOG=$BATS_TEST_TMPDIR/gpm.log FZF_PICK='^nothing$'
+  run x "$GWS_ROOTS" "$FZF_STUB$GME"'gme'
+  [ "$status" -eq 1 ]
+  run x "$GWS_ROOTS" "$FZF_STUB$GME"'gme 5'
+  [ "$status" -eq 2 ]
+  run x "$GWS_ROOTS" "$FZF_STUB$GME"'gme -R me/one'
+  [ "$status" -eq 2 ]
+  run x "$GWS_ROOTS" 'gpm() { print x >>$LOG }; gme -y'
+  [ "$status" -eq 1 ]
+  assert_output --partial "needs a terminal"
+  [ ! -e "$LOG" ]
 }
