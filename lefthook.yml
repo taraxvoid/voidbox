@@ -25,3 +25,9 @@ pre-commit:
       run: typos --force-exclude {staged_files}
     private-strings:
       run: scripts/check-private-strings.sh
+
+pre-push:
+  commands:
+    bats:
+      use_stdin: true # the refs being pushed
+      run: scripts/bats-changed.sh
