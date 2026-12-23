@@ -3,7 +3,7 @@
 # which verifies whatever the release publishes; for some tools that is nothing.
 # Renovate bumps them after a 3-day minimum age.
 [tools]
-jactionlint = "2.7.0"
+arbitre = "3.1.0"
 bats = "1.13.0"
 fd = "10.4.2" # fdsd test
 gitleaks = "8.30.1"

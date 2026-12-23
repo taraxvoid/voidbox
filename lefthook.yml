@@ -4,9 +4,9 @@ pre-commit:
     shellcheck:
       glob: "{install.sh,scripts/*.sh,.claude/scripts/*.sh,.local/bin/*,.config/git/template/hooks/*,tests/fake-gh/gh}"
       run: shellcheck {staged_files}
-    jactionlint:
+    arbitre:
       glob: ".github/workflows/*.{yml,yaml}"
-      run: jactionlint {staged_files}
+      run: arbitre {staged_files}
     zizmor:
       glob: ".github/workflows/*.{yml,yaml}"
       run: zizmor --offline --no-progress {staged_files}
