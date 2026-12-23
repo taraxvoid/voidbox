@@ -1,0 +1,44 @@
+name: CodSpeed
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # lets CodSpeed start runs on older commits to build the first history
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codspeed-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The cases in codspeed.yml (scripts/bench.sh), in CPU simulation: it counts
+  # instructions, so results don't depend on how busy the runner is. Subprocess
+  # tracking adds the jq, git and perl the scripts start, which is most of their
+  # cost. Fork, exec and other system call time is not counted.
+  benchmarks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # OIDC upload to CodSpeed, no token secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: zsh and its apt plugins (as install.sh sets them up on Linux)
+        run: sudo apt-get install -y -qq zsh zsh-autosuggestions zsh-syntax-highlighting
+
+      - name: Benchmark fixtures
+        run: scripts/bench.sh setup
+
+      - uses: CodSpeedHQ/action@01e9a8a1ba73bc29137fe35fcee980e6c565fe16 # v5.8.3
+        with:
+          mode: simulation
+          cache-instruments: false # no cache to poison; valgrind installs in seconds
+        env:
+          CODSPEED_SIMULATION_TRACK_SUBPROCESS: "true"

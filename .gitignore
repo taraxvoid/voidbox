@@ -10,3 +10,5 @@
 .clawness/*
 !.clawness/memory.md
 !.clawness/rules/
+# benchmark fixtures (scripts/bench.sh setup)
+.bench/

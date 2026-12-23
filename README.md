@@ -1,4 +1,7 @@
 # dotfiles
+
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/taraxvoid/voidbox?utm_source=badge)
+
 My configs
 
 ## Setup (macOS, Debian/Ubuntu, ChromeOS Crostini)
@@ -152,6 +155,20 @@ Renovate (`renovate.json`, weekly, 3-day minimum release age) bumps the mise too
 in `mise.toml` and the global config, the action SHAs, the mise version CI uses,
 the zsh plugin pins and antidote. The Nerd Font pin carries a sha256 Renovate
 cannot compute, so bump it by hand.
+
+## Benchmarks
+
+`codspeed.yml` lists the paths that run most often: interactive and
+non-interactive zsh startup, the PreToolUse hooks every Bash call or edit runs
+(`bare-call-guard.sh`, `require-worktree.sh`), the status line, and the git hook
+dispatcher. Each is a case of `scripts/bench.sh`, which runs it against fixtures in
+the untracked `.bench/` (a throwaway `HOME` with antidote at `install.sh`'s pin, a
+repo with a worktree, a gws cache, hook payloads); `scripts/bench.sh setup`
+rebuilds them. `.github/workflows/codspeed.yml` runs them on every PR and push to
+main in CodSpeed's CPU simulation, counting the subprocesses (jq, git, perl) too,
+and CodSpeed comments on the PR when one gets slower. Simulation counts
+instructions, not fork/exec or other system call time. Locally (needs the
+`codspeed` CLI, logged in): `mise run bench`.
 
 ## Claude worktree hooks
 

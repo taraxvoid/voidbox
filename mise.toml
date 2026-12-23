@@ -20,3 +20,8 @@ run = "lefthook run pre-commit --all-files"
 [tasks.test]
 description = "Run the bats tests"
 run = "bats tests/"
+
+[tasks.bench]
+description = "Run the CodSpeed benchmarks (codspeed.yml) as CI does; needs the codspeed CLI"
+env = { CODSPEED_SIMULATION_TRACK_SUBPROCESS = "true" }
+run = ["scripts/bench.sh setup", "codspeed run -m simulation"]

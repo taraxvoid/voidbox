@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/CodSpeedHQ/codspeed/refs/heads/main/schemas/codspeed.schema.json
+# CodSpeed benchmarks: `mise run bench` locally, .github/workflows/codspeed.yml in
+# CI. Each entry runs one case of scripts/bench.sh, which says what it measures;
+# `scripts/bench.sh setup` builds the fixtures first.
+benchmarks:
+  - name: zsh interactive startup
+    exec: scripts/bench.sh zsh-interactive
+  - name: zsh non-interactive startup (.zshenv)
+    exec: scripts/bench.sh zsh-noninteractive
+  - name: bare-call-guard, plain command
+    exec: scripts/bench.sh bare-call-guard-plain
+  - name: bare-call-guard, git chain
+    exec: scripts/bench.sh bare-call-guard-git-chain
+  - name: require-worktree, Edit
+    exec: scripts/bench.sh require-worktree-edit
+  - name: require-worktree, git commit
+    exec: scripts/bench.sh require-worktree-commit
+  - name: statusline, worktree
+    exec: scripts/bench.sh statusline
+  - name: git-hook-dispatch, post-checkout
+    exec: scripts/bench.sh git-hook-dispatch
