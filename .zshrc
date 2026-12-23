@@ -177,7 +177,7 @@ if (( $+commands[atuin] )); then
   _atuin_nav() {
     emulate -L zsh
     local dir=$1 out
-    if [[ $LASTWIDGET != _atuin_(up|down) || $BUFFER != "$_atuin_shown" ]]; then
+    if [[ $LASTWIDGET != atuin-prefix-(up|down) || $BUFFER != "$_atuin_shown" ]]; then
       if [[ $BUFFER == *$'\n'* || $dir == down ]]; then
         zle ${dir}-line-or-history
         return
@@ -203,10 +203,13 @@ if (( $+commands[atuin] )); then
   }
   _atuin_up() { _atuin_nav up }
   _atuin_down() { _atuin_nav down }
-  zle -N _atuin_up
-  zle -N _atuin_down
-  for _k in $_up_keys; do bindkey $_k _atuin_up; done
-  for _k in $_down_keys; do bindkey $_k _atuin_down; done
+  # No leading underscore in the widget names: zsh-autosuggestions never wraps
+  # _* widgets, so it would leave its suggestion (and highlight) over the new
+  # buffer.
+  zle -N atuin-prefix-up _atuin_up
+  zle -N atuin-prefix-down _atuin_down
+  for _k in $_up_keys; do bindkey $_k atuin-prefix-up; done
+  for _k in $_down_keys; do bindkey $_k atuin-prefix-down; done
   unset _k
 else
   for _k in $_up_keys; do bindkey $_k history-substring-search-up; done
@@ -274,11 +277,10 @@ if (( $+commands[atuin] )); then
   }
   ZSH_AUTOSUGGEST_STRATEGY=(atuin)
   # The up/down widgets above swap the buffer for a history entry, like the stock
-  # history widgets the plugin already clears the suggestion for. Treated as
-  # ordinary edits instead, a key typed while atuin searched (up, then right)
-  # made the plugin put the old suggestion back after the new buffer, and right
-  # arrow then accepted it: "cat package.json" became "cat package.jsonpackage.json".
-  ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(_atuin_up _atuin_down)
+  # history widgets the plugin already clears the suggestion for. Otherwise the
+  # old suggestion stays after the new buffer and right arrow appends it:
+  # "gh-aw" became "gh-awgh-aw".
+  ZSH_AUTOSUGGEST_CLEAR_WIDGETS+=(atuin-prefix-up atuin-prefix-down)
 fi
 # Async suggestions can arrive after the buffer has moved on. The plugin strips
 # whatever buffer it finds then and shows the rest, so a stale suggestion that
