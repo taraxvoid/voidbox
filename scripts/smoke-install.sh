@@ -37,4 +37,9 @@ err=$(zsh -i -c 'exit' 2>&1 >/dev/null | grep -v "can't change option: zle" || t
 [ -z "$err" ] || fail "zsh startup wrote to stderr:"$'\n'"$err"
 zsh -i -c 'whence antidote compinit >/dev/null' 2>/dev/null || fail "antidote or compinit missing in zsh"
 
+if [ "$(uname -s)" = Darwin ]; then
+  [ -x "$(brew --prefix)/bin/git" ] || fail "brew's git is missing"
+  zsh -i -c 'timeout --version' 2>/dev/null | grep coreutils >/dev/null || fail "timeout is not from coreutils"
+fi
+
 echo "smoke-install: ok"
