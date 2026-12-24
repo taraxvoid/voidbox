@@ -307,12 +307,37 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   your own first ssh of the session, and an agent can't answer a passphrase or
   security-key prompt, so a push would fail and stop the session. Your own
   shells keep SSH; remotes are not changed.
+- Unsandboxed git runs programs its config names (`core.fsmonitor`,
+  `core.sshCommand`, filters), and a sandboxed command can make a repo in any dir
+  it may write. So the hooks, `gws` and the status line work only in a trusted
+  repo: one whose git dir is `~/projects/<tier>/<repo>/.git`, or a worktree of it
+  (`git-trust-lib.sh`; `GIT_TRUST_ROOT` moves the root). Claude Code keeps those
+  git dirs' `config` and `hooks`, and a worktree's `.git` and `commondir`,
+  read-only to the sandbox. Elsewhere the status line leaves out local changes,
+  `gws` counts a worktree as changed, and creating a worktree fails.
 - `git-remote-guard.sh` (PreToolUse on `git push|fetch|ls-remote`) blocks the call
-  unless git would read its config only from the expected files. The sandbox
-  protects `.git/config` and `.git/hooks`, but a worktree's `.git` file and its
-  gitdir's `commondir` are writable, and repointing them at a git dir in a scratch
-  dir would hand its `core.sshCommand`, credential helper or `receivepack` to the
-  unsandboxed git. Override with `CLAUDE_ALLOW_GIT_REMOTE_ANYWHERE=1`.
+  outside a trusted repo, or when git would read config from any but the expected
+  files. Override with `CLAUDE_ALLOW_GIT_REMOTE_ANYWHERE=1`.
+- `unsandboxed-guard.sh` (PreToolUse on Bash) checks the arguments of `git
+  push|fetch|ls-remote`, `gh`, `depot`, `gws` and `gwclean` calls, splitting words
+  the way the shell does, so quoting can't hide a flag from it as it can from the
+  permission rules:
+  - git takes only flags on its list (none that name a program), a configured
+    remote or a `https://github.com/<owner>/<repo>` URL, and no push that forces,
+    deletes or lands on the default branch.
+  - `gh` sends files (`--body-file`, `--attach`, release assets) only from the
+    checkout, Claude's temp dir or `~/.claude/plans`, and downloads only into the
+    temp dir. It is blocked in a repo that is not trusted.
+  - `gh` and `depot` subcommands it doesn't know ask first.
+  - A word that starts with, or holds unquoted, a `$VAR`, glob or brace is blocked.
+
+  Override with `CLAUDE_ALLOW_UNSANDBOXED_ARGS=1`. Every call it sees is logged
+  with the decision in `~/.local/state/claude-unsandboxed/<year-month>.jsonl`,
+  which the sandbox can't write (values given to `gh secret` and `gh variable` are
+  left out). `pass` means this guard let it through; another hook, a permission
+  rule or auto mode may still have stopped it. For a summary run
+  `~/.claude/scripts/unsandboxed-guard.sh --report`, with a number after it to
+  count more than the last 1000 calls.
 - `bare-call-guard.sh` (PreToolUse on Bash) blocks a call that uses an excluded
   command (read from `sandbox.excludedCommands`) in a shape that misses the
   exclusion: piped or chained with other commands (or run from a substitution),
@@ -387,14 +412,17 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   handed. Its cache and directory bindings next to it stay readable.
 
 The fragment's `obsolete` lists name entries an earlier version added and that are
-now unsafe (`~/.local/share/mise` and `~/.agent-browser` in `allowWrite`, `git pull *` in
-`excludedCommands`); `merge-settings.sh` removes them from an existing settings
+now unsafe (`~/.local/share/mise` and `~/.agent-browser` in `allowWrite`, `git pull *` and
+the `git -C * ...` forms in `excludedCommands`); `merge-settings.sh` removes them from an existing settings
 file. Remove `~/.cache/uv`, `~/.bun/install/cache` and `~/worktrees` from an
 existing `sandbox.filesystem.allowWrite` by hand.
 
 `.config/devin/config.json` follows the same rules where Devin has them: no mise
 writes, no `git pull` exclusion, the same `gh` denies. Devin keeps `~/worktrees`
 and the shared caches writable, and has no push hooks.
+
+The guards check a call before it runs, so they don't cover a file or repo that a
+background process swaps between the check and the run.
 
 Known gaps, accepted for now: `gh` and `github.com` remain exfiltration channels.
 The sandbox can reach the macOS keychain (sandbox-runtime always allows
