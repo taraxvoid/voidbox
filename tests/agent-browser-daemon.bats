@@ -21,6 +21,7 @@ browser_stub() {
   mkdir -p "$(dirname "$1")"
   cat >"$1" <<'SH'
 #!/bin/sh
+[ "$1" != --version ] || { echo 'agent-browser 1.2.3'; exit 0; }
 printf 'socket=%s\nidle=%s\n' "$AGENT_BROWSER_SOCKET_DIR" "$AGENT_BROWSER_IDLE_TIMEOUT_MS"
 printf 'arg=%s\n' "$@"
 exit "${BROWSER_EXIT:-0}"
@@ -36,6 +37,40 @@ printf 'mkdir=%s\n' "$*"
 SH
   chmod +x "$bin/mkdir"
   browser_stub "$HOME/.bun/bin/agent-browser"
+  # no daemon listening unless a test says so, whatever this machine runs
+  mkdir -p "$HOME/.local/bin"
+  printf '%s\n' '#!/bin/sh' 'exit "${NC_EXIT:-1}"' >"$HOME/.local/bin/nc"
+  chmod +x "$HOME/.local/bin/nc"
+}
+
+# A copy of the launcher whose socket directory is the test's own, holding the
+# version a listening daemon recorded (none when $1 is empty)
+listening_daemon() {
+  setup_launcher
+  sockets=$BATS_TEST_TMPDIR/ab
+  command mkdir -p "$sockets"
+  [ -z "$1" ] || printf '%s' "$1" >"$sockets/dev.version"
+  sed "s|/tmp/claude/ab|$sockets|" "$daemon" >"$BATS_TEST_TMPDIR/launcher"
+  chmod +x "$BATS_TEST_TMPDIR/launcher"
+  run env -i HOME="$HOME" PATH="$bin" NC_EXIT=0 "$BATS_TEST_TMPDIR/launcher"
+}
+
+@test "launcher leaves a listening daemon of the installed version alone" {
+  listening_daemon 1.2.3
+  assert_success
+  refute_line --partial 'arg='
+}
+
+@test "launcher replaces a listening daemon of another version" {
+  listening_daemon 1.2.2
+  assert_success
+  assert_line 'arg=about:blank'
+}
+
+@test "launcher replaces a listening daemon with no recorded version" {
+  listening_daemon ''
+  assert_success
+  assert_line 'arg=about:blank'
 }
 
 @test "launcher finds Bun's browser on a bare PATH and prepares the shared dev socket" {
@@ -53,10 +88,9 @@ SH
   assert_line 'arg=about:blank'
 }
 
-@test "LaunchAgent runs the linked launcher at login and leaves its daemon running" {
+@test "LaunchAgent runs the linked launcher at login and on a timer, and leaves its daemon running" {
   command -v python3 >/dev/null || skip "python3 not installed"
   setup_launcher
-  mkdir -p "$HOME/.local/bin"
   ln -s "$daemon" "$HOME/.local/bin/agent-browser-daemon"
 
   run python3 - "$source_plist" "$label" "$bin" <<'PY'
@@ -70,6 +104,7 @@ with open(path, "rb") as stream:
     job = plistlib.load(stream)
 assert job["Label"] == label, job
 assert job["RunAtLoad"] is True, job
+assert job["StartInterval"] == 300, job
 assert job["AbandonProcessGroup"] is True, job
 assert not job.get("KeepAlive"), job
 subprocess.run(job["ProgramArguments"], check=True,

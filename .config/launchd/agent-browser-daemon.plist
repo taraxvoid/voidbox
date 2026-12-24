@@ -3,8 +3,8 @@
 <!-- Starts Claude's agent-browser daemon at login. install.sh copies this to
      ~/Library/LaunchAgents and loads it. The script starts the daemon in the
      background and exits; AbandonProcessGroup keeps launchd from killing the
-     daemon when it does. launchd does not restart a daemon that dies later:
-     run agent-browser-daemon by hand then. -->
+     daemon when it does. launchd does not watch that daemon, so it runs the
+     script again every 5 minutes, which starts one only if it is down. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -17,6 +17,8 @@
   </array>
   <key>RunAtLoad</key>
   <true/>
+  <key>StartInterval</key>
+  <integer>300</integer>
   <key>AbandonProcessGroup</key>
   <true/>
   <key>ProcessType</key>
