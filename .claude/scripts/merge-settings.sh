@@ -80,6 +80,10 @@ new=$(jq --slurpfile f "$frag" --arg dot "$dot" '
           | .env.GIT_CONFIG_COUNT = "\($n + 1)" end)
   | reduce ("allow", "deny", "ask") as $k (.; if $frag.permissions[$k] then .permissions[$k] = (reduce $frag.permissions[$k][] as $d
       (.permissions[$k] // []; if any(.[]; . == $d) then . else . + [$d] end)) else . end)
+  # an earlier fragment nested the agent-doctor group inside another group
+  | (if .hooks.SessionStart then .hooks.SessionStart |= map(if .hooks then .hooks |= map(select(
+      (.type == null and any(.hooks[]?; .command == "$HOME/.claude/scripts/agent-doctor.sh")) | not))
+    else . end) else . end)
   | .hooks = (reduce (($frag.hooks // {}) | to_entries[]) as $e (.hooks // {};
       # a hook already registered under the same command takes the fragment'"'"'s
       # fields (if, timeout), so a changed timeout reaches machines merged before

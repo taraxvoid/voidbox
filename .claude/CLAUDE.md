@@ -47,6 +47,7 @@ Tara should never have to remember in-flight work. Every thread lives on GitHub:
 # PRs
 
 - After opening a PR, load the `pr-followup` skill and follow it: CI and review re-checks, replying to and resolving review threads.
+- To ask CodeRabbit for a review, run `gh coderabbit-review <pr> [owner/repo]` (allowed without a prompt), not `gh pr comment ... --body '@coderabbitai review'`.
 - Never merge a PR; that stays Tara's call.
 
 # Identity

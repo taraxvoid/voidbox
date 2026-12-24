@@ -6,6 +6,7 @@ setup_env() {
   touch "$BATS_TEST_TMPDIR/gh/calls"
   GWS_ROOTS=$(cd "$BATS_TEST_TMPDIR/projects" && pwd -P)
   export GWS_ROOTS
+  export GIT_TRUST_ROOT=$GWS_ROOTS
   export XDG_CACHE_HOME=$BATS_TEST_TMPDIR/cache
   export GWS_CACHE=$XDG_CACHE_HOME/gws.json
   # tests rescan between calls; the cache tests set their own max age

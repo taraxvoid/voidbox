@@ -1,7 +1,11 @@
 {
   "obsolete": {
     "excludedCommands": [
-      "git pull *"
+      "git pull *",
+      "git -C * push *",
+      "git -C * fetch *",
+      "git -C * pull *",
+      "git -C * ls-remote *"
     ],
     "allowWrite": [
       "~/.local/share/mise",
@@ -155,6 +159,7 @@
       "Bash(gh aw compile --strict*)",
       "Bash(gh reply-thread *)",
       "Bash(gh resolve-thread *)",
+      "Bash(gh coderabbit-review *)",
       "Bash(gh pending-deploys*)",
       "Bash(agent-browser *)"
     ],
@@ -368,6 +373,46 @@
           {
             "type": "command",
             "command": "$HOME/.claude/scripts/bare-call-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.claude/scripts/unsandboxed-guard.sh"
+          }
+        ]
+      }
+    ],
+    "PreSkillShellCommand": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.claude/scripts/git-push-no-verify.sh",
+            "if": "Bash(git push*)",
+            "timeout": 600,
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "$HOME/.claude/scripts/git-remote-guard.sh",
+            "if": "Bash(git *)",
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "$HOME/.claude/scripts/gh-api-guard.sh",
+            "if": "Bash(gh *)",
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "$HOME/.claude/scripts/unsandboxed-guard.sh",
+            "onFailure": "block"
           }
         ]
       }

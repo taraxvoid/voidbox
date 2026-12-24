@@ -68,7 +68,7 @@ setup() {
 @test "adds every guardrail hook and the worktree deny rules to a fresh file" {
   echo '{}' >"$s"
   merge-settings.sh "$frag" "$s"
-  [ "$(jq '.hooks.PreToolUse | length' "$s")" = 8 ]
+  [ "$(jq '.hooks.PreToolUse | length' "$s")" = 9 ]
   [ "$(jq -r '.hooks.PreToolUse[1].hooks[0].if' "$s")" = 'Bash(git commit*)' ]
   [ "$(jq -r '.hooks.PreToolUse[2].hooks[0].command' "$s")" = '$HOME/.claude/scripts/gh-aw-frontmatter-guard.sh' ]
   [ "$(jq -r '.hooks.PreToolUse[3].hooks[0].command' "$s")" = '$HOME/.claude/scripts/gh-aw-pre-push.sh' ]
@@ -76,9 +76,44 @@ setup() {
   [ "$(jq -r '.hooks.PreToolUse[5].hooks[0].command' "$s")" = '$HOME/.claude/scripts/git-remote-guard.sh' ]
   [ "$(jq -r '.hooks.PreToolUse[6].hooks[0].command' "$s")" = '$HOME/.claude/scripts/gh-api-guard.sh' ]
   [ "$(jq -r '.hooks.PreToolUse[7].hooks[0].command' "$s")" = '$HOME/.claude/scripts/bare-call-guard.sh' ]
+  [ "$(jq -r '.hooks.PreToolUse[8].hooks[0].command' "$s")" = '$HOME/.claude/scripts/unsandboxed-guard.sh' ]
   [ "$(jq -r '.hooks.WorktreeCreate[0].hooks[0].command' "$s")" = '$HOME/.claude/scripts/worktree-create.sh' ]
   [ "$(jq '.hooks.WorktreeRemove | length' "$s")" = 1 ]
   [ "$(jq -r '.permissions.deny[0]' "$s")" = 'Bash(git worktree remove*)' ]
+}
+
+@test "every fragment hook is a runnable entry, not a nested group" {
+  run jq -c '[.hooks[][].hooks[] | select((.type | type) != "string" or (.command | type) != "string")]' "$frag"
+  assert_output '[]'
+}
+
+@test "a machine with only the gws SessionStart hook gains agent-doctor" {
+  echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"$HOME/.local/bin/gws --refresh --bg"}]}]}}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  run jq -r '.hooks.SessionStart[].hooks[].command' "$s"
+  assert_output '$HOME/.local/bin/gws --refresh --bg
+$HOME/.claude/scripts/agent-doctor.sh'
+}
+
+@test "a nested agent-doctor entry from an earlier merge is replaced by a real one" {
+  echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"$HOME/.local/bin/gws --refresh --bg"},{"hooks":[{"type":"command","command":"$HOME/.claude/scripts/agent-doctor.sh","timeout":20}]}]}]}}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq -c .hooks.SessionStart "$s")" = "$(jq -c .hooks.SessionStart "$frag")" ]
+}
+
+@test "the credential guards also cover skills' inline shell and fail closed" {
+  echo '{}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  run jq -r '.hooks.PreSkillShellCommand[].hooks[] | "\(.command | split("/") | last) \(.onFailure)"' "$s"
+  assert_output 'git-push-no-verify.sh block
+git-remote-guard.sh block
+gh-api-guard.sh block
+unsandboxed-guard.sh block'
+}
+
+@test "write-block and deny-instead-of-prompt stay out of the attended fragment" {
+  # they remove EnterWorktree and AskUserQuestion (README, sandbox boundaries)
+  [ "$(jq '.permissions | has("blockWritesOutsideWorkingDirectories") or has("denyInsteadOfPrompting")' "$frag")" = false ]
 }
 
 @test "deny rules are appended once, keeping existing ones and their order" {
@@ -100,7 +135,7 @@ setup() {
 @test "a machine that already wired the hooks by hand gets no duplicates" {
   jq '{hooks: {PreToolUse: .hooks.PreToolUse, WorktreeCreate: .hooks.WorktreeCreate}}' "$frag" >"$s"
   merge-settings.sh "$frag" "$s"
-  [ "$(jq '.hooks.PreToolUse | length' "$s")" = 8 ]
+  [ "$(jq '.hooks.PreToolUse | length' "$s")" = 9 ]
   [ "$(jq '.hooks.WorktreeCreate | length' "$s")" = 1 ]
 }
 
@@ -247,16 +282,6 @@ setup() {
   [ "$(jq '[.sandbox.network.allowedDomains[] | select(. == "github.com")] | length' "$s")" = 1 ]
   [ "$(jq '[.sandbox.credentials.files[] | select(.path == "~/.ssh")] | length' "$s")" = 1 ]
   [ "$(jq -r '.sandbox.credentials.files[] | select(.path == "~/.ssh") | .mode' "$s")" = mask ]
-}
-
-@test "every hook in the fragment is one Claude Code can run" {
-  [ "$(jq '[.hooks[][].hooks[] | select(.type != "command" or (.command | type) != "string")] | length' "$frag")" = 0 ]
-}
-
-@test "agent-doctor is added where gws is registered already" {
-  echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"$HOME/.local/bin/gws --refresh --bg"}]}]}}' >"$s"
-  merge-settings.sh "$frag" "$s"
-  [ "$(jq -c '[.hooks.SessionStart[].hooks[].command | split("/")[-1]]' "$s")" = '["gws --refresh --bg","agent-doctor.sh"]' ]
 }
 
 @test "autoMode.environment is replaced, the other autoMode lists kept" {
