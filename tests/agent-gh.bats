@@ -13,8 +13,9 @@ setup() {
 #!/usr/bin/env bash
 cat >"$WEB/stdin"
 printf '%s\n' "$*" >>"$WEB/args"
-[ ! -e "$WEB/fail" ] || { echo '{"message":"Bad credentials"}'; exit 22; }
+[ ! -e "$WEB/fail" ] || [[ $* != *$(cat "$WEB/fail")* ]] || { echo '{"message":"Bad credentials"}'; exit 22; }
 case "$*" in
+  *installation/repositories*) echo '{"total_count":2,"repositories":[{"full_name":"taraxvoid/app"},{"full_name":"taraxvoid/b"}]}' ;;
   *access_tokens*) jq -cn --argjson s "${TOKEN_LIFE:-3600}" --arg t "tok-$(wc -l <"$WEB/args" | tr -d ' ')" \
     '{token: $t, expires_at: (now + $s | todate), repository_selection: "selected", permissions: {contents: "write"}}' ;;
   */app/installations*) echo '[{"id":7,"account":{"login":"Else"}},{"id":42,"account":{"login":"Taraxvoid"}}]' ;;
@@ -42,6 +43,7 @@ app() { agent-gh.sh --setup taraxvoid Iv1.abc "$BATS_TEST_TMPDIR/k.pem" >/dev/nu
   assert_success
   assert_output --partial "my-agent[bot]"
   assert_output --partial "contents=write"
+  assert_output --partial "  taraxvoid/b"
   d=$AGENT_GH_DIR/taraxvoid
   [ "$(cat "$d/installation-id")" = 42 ]
   [ -z "$(find "$AGENT_GH_DIR" -perm -040 -o -perm -004)" ]
@@ -49,6 +51,8 @@ app() { agent-gh.sh --setup taraxvoid Iv1.abc "$BATS_TEST_TMPDIR/k.pem" >/dev/nu
 
 @test "the JWT is signed by the key, names the client, and stays out of curl's arguments" {
   app
+  rm "$AGENT_GH_DIR/taraxvoid/token.json"
+  agent-gh.sh pr view 1
   jwt=$(sed -n 's/^header = "Authorization: Bearer \(.*\)"$/\1/p' "$WEB/stdin")
   refute grep -q "$jwt" "$WEB/args"
   un() { local s; s=$(tr -- '-_' '+/' <<<"$1"); while [ $((${#s} % 4)) -ne 0 ]; do s=$s=; done; openssl base64 -d -A <<<"$s"; }
@@ -104,7 +108,7 @@ app() { agent-gh.sh --setup taraxvoid Iv1.abc "$BATS_TEST_TMPDIR/k.pem" >/dev/nu
 @test "no token means failure, never Tara's login" {
   app
   rm "$AGENT_GH_DIR/taraxvoid/token.json"
-  touch "$WEB/fail"
+  echo access_tokens >"$WEB/fail"
   run agent-gh.sh pr view 1
   assert_failure
   assert_output --partial "Bad credentials"
@@ -133,4 +137,82 @@ EOF
   fill() { printf 'url=https://github.com/%s\n\n' "$1" | GIT_CONFIG_GLOBAL=$BATS_TEST_DIRNAME/../.gitconfig git credential fill; }
   assert_regex "$(fill taraxvoid/app.git)" 'password=tok-'
   assert_regex "$(fill other/x.git)" 'password=taras-login'
+}
+
+@test "a failed setup leaves the app that was there, and no new bot to trust" {
+  echo access_tokens >"$WEB/fail"
+  run agent-gh.sh --setup taraxvoid Iv1.abc "$BATS_TEST_TMPDIR/k.pem"
+  assert_failure
+  [ ! -e "$AGENT_GH_DIR/taraxvoid" ]
+  rm "$WEB/fail"
+  app
+  echo access_tokens >"$WEB/fail"
+  run agent-gh.sh --setup taraxvoid Iv1.new "$BATS_TEST_TMPDIR/k.pem"
+  assert_failure
+  [ "$(cat "$AGENT_GH_DIR/taraxvoid/client-id")" = Iv1.abc ]
+  [ -z "$(find "$AGENT_GH_DIR" -name '.new*')" ]
+}
+
+@test "a cached token of a replaced app is not used" {
+  app
+  cp "$AGENT_GH_DIR/taraxvoid/token.json" "$BATS_TEST_TMPDIR/stale"
+  stale=$(jq -r .token "$BATS_TEST_TMPDIR/stale")
+  agent-gh.sh --setup taraxvoid Iv1.new "$AGENT_GH_DIR/taraxvoid/key.pem"
+  cp "$BATS_TEST_TMPDIR/stale" "$AGENT_GH_DIR/taraxvoid/token.json"
+  run agent-gh.sh pr view 1
+  assert_output --partial "token=tok-"
+  refute_output --partial "token=$stale "
+}
+
+@test "the owner comes from what the call names, wherever it stands" {
+  app
+  git remote set-url origin https://github.com/other/x.git
+  while IFS= read -r c; do
+    read -r -a args <<<"$c"
+    [[ $(agent-gh.sh "${args[@]}") == "gh token=tok-"* ]] || { echo "not the app: $c"; return 1; }
+  done <<'EOF'
+pr view https://github.com/taraxvoid/app/pull/1
+issue comment https://github.com/taraxvoid/app/issues/1 --body hi
+repo view taraxvoid/app
+repo list taraxvoid
+pr view 1 -Rtaraxvoid/app
+pr view 1 -R=taraxvoid/app
+pr view 1 -R github.com/taraxvoid/app
+api --paginate repos/taraxvoid/app/pulls
+api -H Accept:x --jq .[] /repos/taraxvoid/app
+EOF
+  cd "$BATS_TEST_TMPDIR"
+  assert_regex "$(agent-gh.sh repo clone taraxvoid/app)" '^gh token=tok-'
+}
+
+@test "values of other flags never name the owner" {
+  app
+  for v in --repo=other/x -Rother/x https://github.com/other/x/pull/1; do
+    assert_regex "$(agent-gh.sh pr comment 1 --body "$v")" '^gh token=tok-'
+    assert_regex "$(agent-gh.sh pr comment --body "$v" 1)" '^gh token=tok-'
+  done
+}
+
+@test "the checkout's owner is that of gh's default remote" {
+  app
+  git remote add upstream https://github.com/other/app.git
+  assert_regex "$(agent-gh.sh pr list)" '^gh token=none'
+  git config remote.origin.gh-resolved base
+  assert_regex "$(agent-gh.sh pr list)" '^gh token=tok-'
+  git config remote.origin.gh-resolved other/app
+  assert_regex "$(agent-gh.sh pr list)" '^gh token=none'
+}
+
+@test "git stops, and asks no other helper, when the app gives no token" {
+  app
+  mkdir -p "$HOME/.claude"
+  ln -s "$BATS_TEST_DIRNAME/../.claude/scripts" "$HOME/.claude/scripts"
+  printf '[include]\n\tpath = %s\n[credential]\n\thelper = "!f() { echo username=tara; echo password=taras; }; f"\n' \
+    "$BATS_TEST_DIRNAME/../.gitconfig" >"$BATS_TEST_TMPDIR/gc"
+  rm "$AGENT_GH_DIR/taraxvoid/token.json"
+  echo access_tokens >"$WEB/fail"
+  printf 'url=https://github.com/taraxvoid/app.git\n\n' >"$BATS_TEST_TMPDIR/in"
+  GIT_CONFIG_GLOBAL=$BATS_TEST_TMPDIR/gc GIT_TERMINAL_PROMPT=0 run git credential fill <"$BATS_TEST_TMPDIR/in"
+  assert_failure
+  refute_output --partial taras
 }

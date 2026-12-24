@@ -47,47 +47,61 @@ call() {
       -H "X-GitHub-Api-Version: 2022-11-28" "$api$3"
 }
 
-# token <app dir>: an installation token with at least 5 minutes left
+# token <app dir>: an installation token with at least 5 minutes left. The cached one
+# names its app and installation, so one from before a new --setup is never used.
 token() {
-  local dir=$1 j out tmp
-  out=$(jq -r 'select((.expires_at | fromdateiso8601) > now + 300) | .token' "$dir/token.json" 2>/dev/null)
+  local dir=$1 id inst j out tmp
+  id=$(cat "$dir/client-id" 2>/dev/null) inst=$(cat "$dir/installation-id" 2>/dev/null)
+  out=$(jq -r --arg a "$id/$inst" 'select(.app == $a and (.expires_at | fromdateiso8601) > now + 300) | .token' \
+    "$dir/token.json" 2>/dev/null)
   if [ -n "$out" ]; then printf '%s' "$out"; return 0; fi
   [ -r "$dir/key.pem" ] || die "can't read $dir/key.pem. In Claude, gh has to be the whole Bash call to run outside the sandbox."
-  j=$(jwt "$(cat "$dir/client-id")" "$dir/key.pem") || die "$dir/key.pem is not a private key openssl can sign with"
-  out=$(call "$j" POST "/app/installations/$(cat "$dir/installation-id")/access_tokens") ||
+  j=$(jwt "$id" "$dir/key.pem") || die "$dir/key.pem is not a private key openssl can sign with"
+  out=$(call "$j" POST "/app/installations/$inst/access_tokens") ||
     die "GitHub gave no token for the app in $dir: $(jq -r '.message // empty' <<<"$out" 2>/dev/null)"
   jq -e '.token and .expires_at' <<<"$out" >/dev/null 2>&1 || die "unexpected answer from GitHub for the app in $dir"
   # a new file moved into place, since calls run in parallel
-  tmp=$(umask 077 && mktemp "$dir/token.XXXXXX") && printf '%s\n' "$out" >"$tmp" && mv -f "$tmp" "$dir/token.json"
+  tmp=$(umask 077 && mktemp "$dir/token.XXXXXX") &&
+    jq -c --arg a "$id/$inst" '. + {app: $a}' <<<"$out" >"$tmp" && mv -f "$tmp" "$dir/token.json"
   jq -r .token <<<"$out"
 }
 
+# check <app dir>: what a fresh token can reach, as GitHub tells it
 check() {
-  local dir t
-  dir=$(app_dir "$1")
-  [ -d "$dir" ] || die "no app is set up for $1"
+  local dir=$1 t repos
   rm -f "$dir/token.json"
   t=$(token "$dir") || exit 1
-  jq -r --arg o "$1" --arg b "$(cat "$dir/bot")" '"\($o): \($b), token good until \(.expires_at)",
-    "repos: \(.repository_selection // "unknown")",
-    "permissions: \(.permissions // {} | to_entries | map("\(.key)=\(.value)") | join(" "))"' "$dir/token.json"
-  [ -n "$t" ]
+  repos=$(call "$t" GET "/installation/repositories?per_page=100") || die "can't list the repos the app reaches"
+  jq -r --argjson r "$repos" '"token good until \(.expires_at)",
+    "permissions: \(.permissions // {} | to_entries | map("\(.key)=\(.value)") | join(" "))",
+    "repos (\($r.total_count)\(if .repository_selection == "all" then ", all of the account" else "" end)):",
+    ($r.repositories[] | "  \(.full_name)"),
+    (if $r.total_count > ($r.repositories | length) then "  ..." else empty end)' "$dir/token.json" ||
+    die "can't read the answer from GitHub"
 }
 
+# Everything is checked in a staging dir that then replaces the owner's dir, so a
+# failed setup leaves what was there. `bot` is what gpo trusts PRs by.
 setup() {
-  local owner=$1 id=$2 pem=$3 dir j apps app inst
+  local owner=$1 id=$2 pem=$3 j apps app inst new
   owner_ok "$owner" || die "$owner is not a GitHub login"
   j=$(jwt "$id" "$pem") || die "$pem is not a private key openssl can sign with"
   app=$(call "$j" GET /app) || die "GitHub refused the client ID and key: $(jq -r '.message // empty' <<<"$app" 2>/dev/null)"
   apps=$(call "$j" GET "/app/installations?per_page=100") || die "can't list the app's installations"
   inst=$(jq -r --arg o "$owner" 'first(.[] | select((.account.login | ascii_downcase) == ($o | ascii_downcase)) | .id) // empty' <<<"$apps")
   [ -n "$inst" ] || die "the app is not installed on $owner. Install it from $(jq -r .html_url <<<"$app")"
+  umask 077
+  { mkdir -p "$root" && chmod 700 "$root" && new=$(mktemp -d "$root/.new.XXXXXX"); } || die "can't write $root"
+  # shellcheck disable=SC2064 # expand now: the dir is fixed
+  trap "rm -rf '$new'" EXIT
+  { printf '%s\n' "$id" >"$new/client-id" && printf '%s\n' "$inst" >"$new/installation-id" &&
+    jq -r '"\(.slug)[bot]"' <<<"$app" >"$new/bot" && install -m 600 "$pem" "$new/key.pem"; } || die "can't write $new"
+  echo "$owner: $(cat "$new/bot")"
+  check "$new"
+  local dir
   dir=$(app_dir "$owner")
-  (umask 077 && mkdir -p "$dir" && chmod 700 "$root" "$dir" &&
-    printf '%s\n' "$id" >"$dir/client-id" && printf '%s\n' "$inst" >"$dir/installation-id" &&
-    jq -r '"\(.slug)[bot]"' <<<"$app" >"$dir/bot" &&
-    { [ "$pem" -ef "$dir/key.pem" ] || install -m 600 "$pem" "$dir/key.pem"; }) || die "can't write $dir"
-  check "$owner"
+  if [ -d "$dir" ]; then { mkdir "$new/old" && mv "$dir" "$new/old/"; } || die "can't replace $dir"; fi
+  { mkdir "$dir" && mv "$new"/{client-id,installation-id,bot,key.pem,token.json} "$dir/"; } || die "can't write $dir"
   [ "$pem" -ef "$dir/key.pem" ] || echo "The key is now in $dir. Delete the downloaded copy: $pem"
 }
 
@@ -99,15 +113,81 @@ case ${1:-} in
     ;;
   --check)
     { [ $# -eq 2 ] && owner_ok "$2"; } || die "usage: agent-gh.sh --check <owner>"
-    check "$2"
+    dir=$(app_dir "$2")
+    [ -d "$dir" ] || die "no app is set up for $2"
+    echo "$2: $(cat "$dir/bot")"
+    check "$dir"
     exit
     ;;
 esac
 
 if [ -z "${CLAUDECODE:-}" ] || [ "${CLAUDE_GH_AS_TARA:-}" = 1 ] || [ ! -d "$root" ]; then exec gh "$@"; fi
 
-# whose repo is it? What the call names (--repo, an api path, the URL git asks
-# credentials for), else GH_REPO, else origin
+repo_re='^(https://)?(github\.com/)?([A-Za-z0-9][A-Za-z0-9-]*)/[A-Za-z0-9._-]+$'
+url_re='^https://github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/'
+api_re='^(https://api\.github\.com)?/?(repos|orgs|users)/([A-Za-z0-9][A-Za-z0-9-]*)(/|$)'
+
+# named_owner <gh args>: the owner of the repo the call names, by --repo, by an api
+# path, or by its first argument (a PR or issue URL; owner/repo for gh repo). Values of
+# other flags are skipped, so a comment's text can't name one.
+named_owner() {
+  local cmd=$1 sub=${2:-} a v first='' repo=''
+  # the subcommand is not an argument
+  shift
+  [ "$cmd" = api ] || [ $# -eq 0 ] || shift
+  while [ $# -gt 0 ]; do
+    a=$1 v=''
+    shift
+    case $a in
+      -R | --repo) v=${1:-}; [ $# -eq 0 ] || shift ;;
+      -R*) v=${a#-R} v=${v#=} ;;
+      --repo=*) v=${a#--repo=} ;;
+      --body | -b | --body-file | --title | -t | --subject | --notes | --notes-file | --description | --search | \
+        --jq | -q | --json | --template | --field | -f | -F | --raw-field | --header | -H | --method | -X | \
+        --input | --cache | --preview | --label | -l | --limit | -L | --state | --author | -A | --assignee | \
+        --head | --base | -B | --branch | --milestone | -m | --reviewer | --workflow | -w)
+        # booleans in some commands: only skip a value that is not a flag itself, or
+        # is text for sure
+        case $a:${1:-} in
+          --body:* | -b:* | --title:* | -t:* | --subject:* | --notes:* | --description:* | --search:* | --jq:* | -q:*) ;;
+          *:-*) continue ;;
+        esac
+        [ $# -eq 0 ] || shift
+        ;;
+      -*) ;;
+      *) first=${first:-$a} ;;
+    esac
+    [ -z "$v" ] || repo=$v
+  done
+  if [ -n "$repo" ]; then
+    [[ $repo =~ $repo_re ]] && echo "${BASH_REMATCH[3]}"
+  elif [ "$cmd" = api ]; then
+    [[ $first =~ $api_re ]] && echo "${BASH_REMATCH[3]}"
+  elif [[ $first =~ $url_re ]]; then
+    echo "${BASH_REMATCH[1]}"
+  elif [ "$cmd" = repo ]; then
+    if [[ $first =~ $repo_re ]]; then echo "${BASH_REMATCH[3]}"
+    elif [ "$sub" = list ]; then echo "$first"; fi
+  fi
+}
+
+# default_url: the remote gh takes for this checkout: the one `gh repo set-default`
+# marked, else upstream, github or origin, in that order, else any
+default_url() {
+  local key val name
+  while read -r key val; do
+    name=${key#remote.} name=${name%.gh-resolved}
+    if [ "$val" = base ]; then git config --get "remote.$name.url"; else echo "https://github.com/$val"; fi
+    return
+  done < <(git config --get-regexp '^remote\..*\.gh-resolved$' 2>/dev/null)
+  for name in upstream github origin $(git remote 2>/dev/null); do
+    val=$(git config --get "remote.$name.url" 2>/dev/null) || continue
+    case $val in *github.com[:/]*) echo "$val"; return ;; esac
+  done
+}
+
+# whose repo is it? What the call names (for git, the URL it asks credentials for),
+# else GH_REPO, else the checkout's
 owner='' creds=''
 if [ "${1:-} ${2:-} ${3:-}" = "auth git-credential get" ]; then
   creds=$(cat)
@@ -115,29 +195,20 @@ if [ "${1:-} ${2:-} ${3:-}" = "auth git-credential get" ]; then
 elif [ "${1:-}" = auth ]; then
   # storing or erasing a credential, or Tara's own login: not the app's
   exec gh "$@"
+elif [ $# -gt 0 ]; then
+  owner=$(named_owner "$@")
 fi
-repo_re='^(github\.com/)?([A-Za-z0-9][A-Za-z0-9-]*)/[A-Za-z0-9._-]+$'
-api_re='^/?(repos|orgs|users)/([A-Za-z0-9][A-Za-z0-9-]*)(/|$)'
-prev=''
-for a in "$@"; do
-  [ -z "$owner" ] || break
-  case $prev in -R | --repo) if [[ $a =~ $repo_re ]]; then owner=${BASH_REMATCH[2]}; fi ;; esac
-  case $a in --repo=*) if [[ ${a#--repo=} =~ $repo_re ]]; then owner=${BASH_REMATCH[2]}; fi ;; esac
-  if [ "$1 $prev" = "api api" ] && [[ $a =~ $api_re ]]; then owner=${BASH_REMATCH[2]}; fi
-  prev=$a
-done
-if [ -z "$owner" ] && [[ ${GH_REPO:-} =~ $repo_re ]]; then owner=${BASH_REMATCH[2]}; fi
+if [ -z "$owner" ] && [[ ${GH_REPO:-} =~ $repo_re ]]; then owner=${BASH_REMATCH[3]}; fi
 if [ -z "$owner" ]; then
-  url=$(git config --get remote.origin.url 2>/dev/null)
-  url_re='github\.com[:/]+([A-Za-z0-9][A-Za-z0-9-]*)/'
-  if [[ $url =~ $url_re ]]; then owner=${BASH_REMATCH[1]}; fi
+  remote_re='github\.com[:/]+([A-Za-z0-9][A-Za-z0-9-]*)/'
+  if [[ $(default_url) =~ $remote_re ]]; then owner=${BASH_REMATCH[1]}; fi
 fi
 
 if [ -n "$owner" ] && owner_ok "$owner"; then
   dir=$(app_dir "$owner")
   if [ -d "$dir" ]; then
-    # GITHUB_TOKEN is only read when GH_TOKEN is not set
-    GH_TOKEN=$(token "$dir") || exit 1
+    # quit: git must not go on to another helper, or ask, with Tara's login
+    GH_TOKEN=$(token "$dir") || { [ -z "$creds" ] || echo quit=true; exit 1; }
     export GH_TOKEN
   fi
 fi

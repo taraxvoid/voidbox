@@ -194,7 +194,8 @@ Claude can act on GitHub as a GitHub App of yours instead of as you: its PRs,
 comments and pushes are by `<app>[bot]`, with a token that lasts an hour and reaches
 only the repos and permissions the app was given. Inside Claude Code, `gh` (a function
 in `.zshenv`) and git's credential helper run `.claude/scripts/agent-gh.sh`, which gets
-that token and hands it to the real `gh`. Your own shells keep your login. Until an app
+that token and hands it to the real `gh`. The owner is the one the call names
+(`--repo`, a URL, an API path), else that of the checkout's default remote. Your own shells keep your login. Until an app
 is set up for a repo's owner, Claude uses your login there too.
 
 A private app can only be installed on the account that owns it, so each owner
@@ -220,6 +221,8 @@ A private app can only be installed on the account that owns it, so each owner
 cached token live in `~/.config/agent-gh/<owner>/`, which sandboxed commands and the
 Read tool can't open. To undo it, delete that dir and the app.
 
+- `gpo` checks out PRs by the app without asking, like your own. Deleting the dir ends
+  that too.
 - If an app is set up but no token can be had, the call fails; it never falls back to
   your login. To run Claude as you, start it with `CLAUDE_GH_AS_TARA=1`.
 - With the permissions above Claude can't push changes to `.github/workflows`, re-run or
