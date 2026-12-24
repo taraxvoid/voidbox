@@ -155,6 +155,13 @@ in `mise.toml` and the global config, the action SHAs, the mise version CI uses,
 the zsh plugin pins and antidote. The Nerd Font pin carries a sha256 Renovate
 cannot compute, so bump it by hand.
 
+## Benchmarks
+
+`mise run bench` times zsh startup (as installed, live `~/.zshrc`) and the Claude hooks
+and status line that run on tool calls, with hyperfine. `mise run bench main` also times
+the hooks as of `main` (or any ref) side by side. It is local only: it measures the delay
+on this machine, and CI runners are too noisy to compare.
+
 ## Claude worktree hooks
 
 `.claude/scripts/worktree-create.sh` and `worktree-remove.sh` are the WorktreeCreate and

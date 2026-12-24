@@ -7,6 +7,7 @@ arbitre = "3.1.0"
 bats = "1.13.0"
 fd = "10.4.2" # fdsd test
 gitleaks = "8.30.1"
+hyperfine = "2.0.0" # bench task
 lefthook = "2.1.17"
 sd = "1.1.0" # fdsd test
 shellcheck = "0.11.0"
@@ -20,3 +21,7 @@ run = "lefthook run pre-commit --all-files"
 [tasks.test]
 description = "Run the bats tests"
 run = "bats tests/"
+
+[tasks.bench]
+description = "Time zsh startup and the Claude hooks; `mise run bench main` compares the hooks with a ref"
+run = "scripts/bench.sh"
