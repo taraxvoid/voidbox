@@ -192,6 +192,33 @@ alias_run() {
   grep -Fq 'resolveReviewThread(input:{threadId:$id})' "$BATS_TEST_TMPDIR/argv"
 }
 
+@test "coderabbit-review is allowed and posts only the fixed comment" {
+  frag="$BATS_TEST_DIRNAME/../.claude/settings.fragment.json"
+  [ "$(jq '.permissions.allow | index("Bash(gh coderabbit-review *)") != null' "$frag")" = true ]
+  alias_run coderabbit-review 12
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/argv")" = "$(printf '%s\n' pr comment 12 --body '@coderabbitai review')" ]
+  alias_run coderabbit-review 12 some-org/my.repo_1
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/argv")" = "$(printf '%s\n' pr comment 12 --repo some-org/my.repo_1 --body '@coderabbitai review')" ]
+}
+
+@test "coderabbit-review refuses bad numbers, bad repos and extra arguments" {
+  for bad in '' abc '--body=x' '1 2' 'https://github.com/a/b/pull/1'; do
+    alias_run coderabbit-review "$bad"
+    [ "$status" -eq 2 ]
+    [ ! -e "$BATS_TEST_TMPDIR/argv" ]
+  done
+  for bad in '' repo '--body=a/b' '/a' 'a/' 'a/b/c' 'a/b c'; do
+    alias_run coderabbit-review 12 "$bad"
+    [ "$status" -eq 2 ]
+    [ ! -e "$BATS_TEST_TMPDIR/argv" ]
+  done
+  alias_run coderabbit-review 12 a/b --body=other
+  [ "$status" -eq 2 ]
+  [ ! -e "$BATS_TEST_TMPDIR/argv" ]
+}
+
 @test "pending-deploys is allowed, review-deploy is defined but not allowed" {
   frag="$BATS_TEST_DIRNAME/../.claude/settings.fragment.json"
   cfg="$BATS_TEST_DIRNAME/../.config/gh/config.yml"
