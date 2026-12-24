@@ -41,6 +41,21 @@ trap cleanup EXIT
 
 self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH_SOURCE[0]}")
 
+# shellcheck disable=SC1091 # in the same checkout as the real gws
+. "$(dirname "$(readlink -f "$self")")/../../.claude/scripts/git-trust-lib.sh"
+
+# wt_status <worktree>: its `git status --porcelain`. gws runs outside the sandbox
+# and status runs what the repo's config names, so a worktree whose .git points
+# elsewhere counts as changed instead.
+wt_status() {
+  local rc=0
+  GIT_TRUST_ROOT=$roots git_trust "$1" || rc=$?
+  case $rc in
+    0) trusted_status --porcelain ;;
+    1) echo "untrusted: $GT_WHY" ;;
+  esac
+}
+
 # item <repo> <path> <branch> <state> <reason> <pr> <issue> <local_changes 0|1>
 #      [head] [last commit, unix time] [extra fields, a JSON object]
 item() {
@@ -97,7 +112,7 @@ classify() {
   local main=$1 repo=$2 path=$3 branch=$4 head=$5 prs=$6 base=${7:-}
   local lc=0 dirty=0 remote=0 unpushed in_base='' fresh=0 open finished closed n st ts x
   ts=$(git -C "$main" log -1 --format=%ct "$head" 2>/dev/null || true)
-  if [ -n "$path" ] && [ -n "$(git -C "$path" status --porcelain 2>/dev/null)" ]; then dirty=1 lc=1; fi
+  if [ -n "$path" ] && [ -n "$(wt_status "$path" 2>/dev/null)" ]; then dirty=1 lc=1; fi
   unpushed=$(git -C "$main" rev-list --count "$head" --not --remotes 2>/dev/null || echo 0)
   if [ -n "$base" ]; then
     if contained "$main" "$base" "$head"; then in_base=true; else in_base=false; fi
@@ -338,7 +353,7 @@ clean() {
       if ! cur=$(git -C "$path" rev-parse HEAD 2>/dev/null); then
         echo "keep    $repo $what $branch (worktree unreadable, broken git link?)"; kept=$((kept + 1)); continue
       fi
-      if [ "$cur" != "$head" ] || [ -n "$(git -C "$path" status --porcelain)" ]; then
+      if [ "$cur" != "$head" ] || [ -n "$(wt_status "$path")" ]; then
         echo "keep    $repo $what $branch (worktree changed since the scan)"; kept=$((kept + 1)); continue
       fi
     fi

@@ -99,23 +99,31 @@ run_pre_push() {
   # shellcheck disable=SC2064 # expand now: the dirs are fixed
   trap "rm -rf '$cfgdir' '$tmp'" EXIT
   cfg=$cfgdir/srt.json
-  jq --arg top "$top" --arg gitdir "$gitdir" --arg tmp "$tmp" '(.sandbox // {}) as $s | {
+  # logins that Claude Code's sandbox hides by default, without listing them in the
+  # settings; sandbox.filesystem.allowRead still opens one
+  local p denied creds=()
+  for p in .aws .gnupg .config/gcloud .azure .okta .vault-token .terraform.d/credentials.tfrc.json \
+    .terraformrc .ssh .claude/.credentials.json; do
+    [ ! -e "$HOME/$p" ] || creds+=("$HOME/$p")
+  done
+  denied=$(jq -cn '$ARGS.positional' --args ${creds[@]+"${creds[@]}"})
+  jq --argjson creds "$denied" --arg top "$top" --arg gitdir "$gitdir" --arg tmp "$tmp" '(.sandbox // {}) as $s | {
       network: {
         allowedDomains: ($s.network.allowedDomains // []),
         deniedDomains: ($s.network.deniedDomains // []),
         allowLocalBinding: ($s.network.allowLocalBinding // false)
       },
       filesystem: {
-        denyRead: ($s.filesystem.denyRead // []),
+        denyRead: (($s.filesystem.denyRead // []) + $creds),
         allowRead: ($s.filesystem.allowRead // []),
         allowWrite: (($s.filesystem.allowWrite // []) + [$top, $gitdir, $tmp]),
         denyWrite: ($s.filesystem.denyWrite // [])
       },
       credentials: ($s.credentials // {}),
       enableWeakerNetworkIsolation: ($s.enableWeakerNetworkIsolation // false)
-    }' "$settings" 2>/dev/null >"$cfg" || echo '{}' | jq --arg top "$top" --arg gitdir "$gitdir" --arg tmp "$tmp" '{
+    }' "$settings" 2>/dev/null >"$cfg" || jq -n --argjson creds "$denied" --arg top "$top" --arg gitdir "$gitdir" --arg tmp "$tmp" '{
       network: {allowedDomains: [], deniedDomains: []},
-      filesystem: {denyRead: [], allowWrite: [$top, $gitdir, $tmp], denyWrite: []}
+      filesystem: {denyRead: $creds, allowWrite: [$top, $gitdir, $tmp], denyWrite: []}
     }' >"$cfg"
 
   # zsh, so .zshenv points package caches at ~/.cache/sandbox as in Claude's sandbox.

@@ -20,6 +20,10 @@ aliases:
     # resolve-thread <thread-node-id>: resolve one review thread (id looks like PRRT_...).
     resolve-thread: |-
         !gh api graphql -f id="$1" -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}' --jq .data.resolveReviewThread.thread.isResolved
+    # coderabbit-review <pr> [owner/repo]: comment "@coderabbitai review" on a PR (default: the current repo).
+    # The body is fixed and extra arguments are refused, so it cannot post anything else.
+    coderabbit-review: |-
+        !usage() { echo "usage: gh coderabbit-review <pr-number> [owner/repo]" >&2; exit 2; }; case "$#" in 1|2) ;; *) usage;; esac; case "$1" in ''|*[!0-9]*) usage;; esac; if [ "$#" = 2 ]; then case "$2" in -*|/*|*/|*/*/*|*[!A-Za-z0-9._/-]*) usage;; */*) ;; *) usage;; esac; fi; gh pr comment "$1" ${2:+--repo "$2"} --body '@coderabbitai review'
     # pending-deploys: runs waiting on a deployment review, one line per environment (run id, environment, can-approve|no-access).
     pending-deploys: |-
         !ids=$(gh run list --status waiting --json databaseId -q '.[].databaseId') || exit 1; for id in $ids; do rows=$(gh api "repos/{owner}/{repo}/actions/runs/$id/pending_deployments" --jq '.[] | "\(.environment.name)\t\(if .current_user_can_approve then "can-approve" else "no-access" end)"') || exit 1; if [ -n "$rows" ]; then printf '%s\n' "$rows" | awk -v id="$id" '{print id "\t" $0}'; fi; done
