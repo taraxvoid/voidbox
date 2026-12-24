@@ -250,6 +250,11 @@ chaining, pipes or redirects), which it allows. Override with `CLAUDE_ALLOW_GH_A
 Prefer the dedicated subcommands (`gh pr view`, `gh issue view`, `gh run view`,
 `gh pr checks`) and keep `gh api` for what they do not cover.
 
+`gh variable list`, `gh variable get` and `gh secret list` are in `permissions.allow`
+too: variables are plaintext config, and `gh secret list` prints names and dates, never
+values. Setting or deleting either still asks. Keep tokens out of variables, since
+Claude can read those.
+
 Replying to and resolving review threads needs writes `gh` has no subcommand for, so
 two fixed-shape aliases in `.config/gh/config.yml` cover them: `gh reply-thread <pr>
 <comment-id> <body>` (REST reply, scoped to the current repo via `{owner}/{repo}`) and
@@ -487,8 +492,8 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
 
 The fragment's `obsolete` lists name entries an earlier version added and that are
 now unsafe (`~/.local/share/mise` and `~/.agent-browser` in `allowWrite`, `git pull *` and
-the `git -C * ...` forms in `excludedCommands`); `merge-settings.sh` removes them from an existing settings
-file. Remove `~/.cache/uv`, `~/.bun/install/cache` and `~/worktrees` from an
+the `git -C * ...` forms in `excludedCommands`), or too broad (`ask` rules since narrowed);
+`merge-settings.sh` removes them from an existing settings file. Remove `~/.cache/uv`, `~/.bun/install/cache` and `~/worktrees` from an
 existing `sandbox.filesystem.allowWrite` by hand.
 
 `.config/devin/config.json` follows the same rules where Devin has them: no mise

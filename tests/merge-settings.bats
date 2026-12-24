@@ -189,6 +189,22 @@ unsandboxed-guard.sh block'
   [ "$(jq '[.obsolete.allowWrite[] as $x | .sandbox.filesystem.allowWrite | index($x)] | all(. == null)' "$frag")" = true ]
 }
 
+@test "gh secret and variable reads are allowed, writes ask, and the old broad ask rules go" {
+  echo '{"permissions":{"ask":["Bash(gh secret *)","Bash(gh variable *)","Bash(mine *)"]}}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  # ask rules beat allow rules, so a leftover broad one would still prompt
+  [ "$(jq -c '[.permissions.ask[] | select(. == "Bash(gh secret *)" or . == "Bash(gh variable *)")]' "$s")" = '[]' ]
+  [ "$(jq '.permissions.ask | index("Bash(mine *)") != null' "$s")" = true ]
+  for r in 'Bash(gh secret list*)' 'Bash(gh variable list*)' 'Bash(gh variable get *)'; do
+    [ "$(jq --arg r "$r" '.permissions.allow | index($r) != null' "$s")" = true ]
+  done
+  for c in secret variable; do
+    for a in 'set*' 'delete*' 'remove*' '-*'; do
+      [ "$(jq --arg r "Bash(gh $c $a)" '.permissions.ask | index($r) != null' "$s")" = true ]
+    done
+  done
+}
+
 @test "the fragment denies the gh and push spellings that escape the sandbox" {
   for r in 'Bash(gh auth status*--show-token*)' 'Bash(gh alias set*)' 'Bash(gh extension *)' \
     'Bash(gh config set*)' 'Bash(gh pr checkout*)' 'Bash(gh repo clone*)' \
