@@ -161,9 +161,7 @@ and loaded by `tests/assert.bash` (bump them by hand; Renovate cannot see them).
 `jdx/mise-action`) plus a full-history gitleaks scan and the bats tests. Its
 install job runs `scripts/smoke-install.sh` in a clean Debian container:
 `install.sh -y` twice (the second run must change nothing), then an
-interactive zsh that must start without errors. A second job runs the same script
-on a macOS runner. gitleaks is feature-complete
-upstream; move to betterleaks once it reaches 1.x.
+interactive zsh that must start without errors. 
 
 Renovate (`renovate.json`, weekly, 3-day minimum release age) bumps the mise tools
 in `mise.toml` and the global config, the action SHAs, the mise version CI uses,
