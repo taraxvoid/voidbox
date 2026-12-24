@@ -24,7 +24,7 @@ setup() {
   run merge-settings.sh "$frag" "$s"
   [ "$status" -eq 0 ]
   [ "$(jq -r .statusLine.command "$s")" = '$HOME/.claude/scripts/statusline.sh' ]
-  [ "$(jq '.hooks.SessionStart | length' "$s")" = 1 ]
+  [ "$(jq '.hooks.SessionStart | length' "$s")" = 2 ]
   [ "$(jq '.hooks.Stop[0].hooks[0].timeout' "$s")" = 20 ]
 }
 
@@ -247,4 +247,32 @@ setup() {
   [ "$(jq '[.sandbox.network.allowedDomains[] | select(. == "github.com")] | length' "$s")" = 1 ]
   [ "$(jq '[.sandbox.credentials.files[] | select(.path == "~/.ssh")] | length' "$s")" = 1 ]
   [ "$(jq -r '.sandbox.credentials.files[] | select(.path == "~/.ssh") | .mode' "$s")" = mask ]
+}
+
+@test "every hook in the fragment is one Claude Code can run" {
+  [ "$(jq '[.hooks[][].hooks[] | select(.type != "command" or (.command | type) != "string")] | length' "$frag")" = 0 ]
+}
+
+@test "agent-doctor is added where gws is registered already" {
+  echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"$HOME/.local/bin/gws --refresh --bg"}]}]}}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq -c '[.hooks.SessionStart[].hooks[].command | split("/")[-1]]' "$s")" = '["gws --refresh --bg","agent-doctor.sh"]' ]
+}
+
+@test "autoMode.environment is replaced, the other autoMode lists kept" {
+  echo '{"autoMode":{"soft_deny":["mine"],"environment":["old repo"]}}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq -c .autoMode.soft_deny "$s")" = '["mine"]' ]
+  [ "$(jq -c .autoMode.environment "$s")" = "$(jq -c .autoMode.environment "$frag")" ]
+  # without it the built-in entries would be lost
+  [ "$(jq -r '.autoMode.environment[0]' "$frag")" = '$defaults' ]
+}
+
+@test "no session without a sandbox, and logins are off limits to the Read tool" {
+  echo '{}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq .sandbox.failIfUnavailable "$s")" = true ]
+  for r in 'Read(~/.ssh/**)' 'Read(~/.aws/**)' 'Read(~/.config/gh/hosts.yml)'; do
+    [ "$(jq --arg r "$r" '.permissions.deny | index($r) != null' "$s")" = true ]
+  done
 }

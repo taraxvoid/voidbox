@@ -4,7 +4,7 @@
 # Silent when everything is fine. Otherwise prints one line per problem, which
 # a SessionStart hook puts in front of Claude (and so in front of Tara).
 #
-#   agent-doctor.sh            links + hooks + chore health
+#   agent-doctor.sh            links + hooks + version + chore health
 #   agent-doctor.sh --links    links + hooks only (install.sh uses this; no network)
 #
 # Checks:
@@ -14,6 +14,8 @@
 # - $HOME/.claude/agents resolves to a directory with at least one persona
 # - every symlink in $HOME/.claude/scripts resolves
 # - every hook command in $HOME/.claude/settings.json that names a path exists
+# - Claude Code is at least AGENT_DOCTOR_MIN_CLAUDE: from 2.1.341 its sandbox hides
+#   stored cloud logins (~/.aws and the like) by default
 # - no open gh-aw failure issues ("[aw] ...") in AGENT_DOCTOR_REPOS
 #   (default taraxvoid/voidlife), cached for 6 hours
 set -uo pipefail
@@ -51,6 +53,12 @@ if command -v jq >/dev/null && [ -f "$HOME/.claude/settings.json" ]; then
     [ -e "$path" ] || warn "hook command not found: $path"
   done < <(jq -r '.hooks // {} | .[][] | .hooks[]? | .command' "$HOME/.claude/settings.json" 2>/dev/null |
     sed -E "s/^bash '([^']+)'.*/\1/")
+fi
+
+if [ "${1:-}" != "--links" ] && have=$(claude --version 2>/dev/null); then
+  have=${have%% *} min=${AGENT_DOCTOR_MIN_CLAUDE:-2.1.341}
+  [ "$(printf '%s\n%s\n' "$min" "$have" | sort -V | head -n 1)" = "$min" ] ||
+    warn "Claude Code $have is older than $min, whose sandbox hides stored logins. Fix: claude update"
 fi
 
 if [ "${1:-}" != "--links" ] && command -v gh >/dev/null; then
