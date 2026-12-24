@@ -2121,6 +2121,11 @@ _pr_trust_ok() {
   esac
   me=$(_gh_me 2>/dev/null)
   [[ -n $me && $1 == $me ]] && return 0
+  # Claude's PRs, opened as your own GitHub App (agent-gh.sh); gh calls it app/<name>
+  local bot
+  for bot in "$HOME"/.config/agent-gh/*/bot(N); do
+    [[ $1 == app/${$(<$bot)%\[bot\]} ]] && return 0
+  done
   print -u2 "#$2 is by ${1:-an unknown author}. Checking it out in this trusted tree lets its"
   print -u2 "mise.toml and lefthook.yml run. Review it under ~/projects/untrusted instead."
   read -q -u0 "?Check it out here anyway? [y/N] " && { echo; return 0 }

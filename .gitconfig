@@ -93,10 +93,13 @@
 	base = checkout --conflict=zdiff3 --
 	worktrees = !git worktree list
 	prunetrees = !git worktree prune
-# gh as the HTTPS credential helper (resolved from PATH so it works with brew or apt)
+# gh as the HTTPS credential helper (resolved from PATH so it works with brew or apt).
+# agent-gh.sh is gh, except inside Claude Code, where it answers with the token of the
+# GitHub App set up for the repo's owner (useHttpPath tells it which repo)
 [credential "https://github.com"]
+	useHttpPath = true
 	helper =
-	helper = !gh auth git-credential
+	helper = "!f() { g=$HOME/.claude/scripts/agent-gh.sh; [ -x \"$g\" ] || g=gh; \"$g\" auth git-credential \"$@\"; }; f"
 [credential "https://gist.github.com"]
 	helper =
 	helper = !gh auth git-credential

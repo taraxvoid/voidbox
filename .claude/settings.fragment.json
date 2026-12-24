@@ -102,6 +102,10 @@
           "mode": "deny"
         },
         {
+          "path": "~/.config/agent-gh",
+          "mode": "deny"
+        },
+        {
           "path": "~/Library/Preferences/cloudflare/config",
           "mode": "deny"
         }
@@ -185,6 +189,8 @@
       "Bash(gh repo clone*)",
       "Bash(gh repo fork*)",
       "Bash(gh cs *)",
+      "Read(~/.config/agent-gh/**)",
+      "Edit(~/.config/agent-gh/**)",
       "Bash(gh api *DELETE*)",
       "Bash(gh api * -X*)",
       "Bash(gh api * --method*)",
