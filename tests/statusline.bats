@@ -74,3 +74,16 @@ cache() { # cache <path> <state> <reason> <pr|null> <issue|null> <orphans>
   git -C "$wt" push -q -u origin worktree-feat
   [ "$(line "$wt")" = "app/worktree-feat - pushed since scan" ]
 }
+
+@test "a repo that is not trusted gets no git status, which could run its fsmonitor" {
+  main=$(make_repo personal/app)
+  wt=$(add_worktree "$main" worktree-feat)
+  git init -q "$BATS_TEST_TMPDIR/planted"
+  printf '#!/bin/sh\ntouch "%s"\n' "$BATS_TEST_TMPDIR/ran" >"$BATS_TEST_TMPDIR/fsm"
+  chmod +x "$BATS_TEST_TMPDIR/fsm"
+  git -C "$BATS_TEST_TMPDIR/planted" config core.fsmonitor "$BATS_TEST_TMPDIR/fsm"
+  printf 'gitdir: %s\n' "$BATS_TEST_TMPDIR/planted/.git" >"$wt/.git"
+  touch "$wt/x"
+  [ "$(line "$wt" | grep -c "local changes")" = 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+}

@@ -4,6 +4,8 @@
 # its absolute path (and nothing else) on stdout. <tier> is the repo's dir
 # under ~/projects (personal, ravenflight, untrusted). Idempotent.
 set -euo pipefail
+# shellcheck disable=SC1091 # git-trust-lib.sh, next to the real script
+. "$(dirname "$(readlink -f "$0")")/git-trust-lib.sh"
 
 input=$(cat)
 cwd=$(jq -r '.cwd // empty' <<<"$input")
@@ -14,11 +16,15 @@ if [ -z "$cwd" ] || [ -z "$name" ]; then
 fi
 name=${name//\//-}
 
-common=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir)
-main=$(dirname "$common")
+# this hook runs unsandboxed, and the fetch and checkout below run what the repo's
+# config names
+if ! git_trust "$cwd"; then
+  echo "worktree-create: ${GT_WHY:-$cwd is not in a git repo}" >&2
+  exit 1
+fi
+main=$(dirname "$GT_COMMON")
 repo=$(basename "$main")
-rel=${main#"$HOME/projects/"}
-if [ "$rel" != "$main" ]; then tier=${rel%%/*}; else tier=other; fi
+tier=$(basename "$(dirname "$main")")
 
 dest="$HOME/worktrees/$tier/$repo/$name"
 branch="worktree-$name"

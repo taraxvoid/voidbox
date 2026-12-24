@@ -2,6 +2,8 @@
 # Claude Code status line: repo/worktree - this worktree's gws state. Reads only
 # local git and the gws cache and never calls gh, so it stays fast.
 set -o pipefail
+# shellcheck disable=SC1091 # git-trust-lib.sh, next to the real script
+. "$(dirname "$(readlink -f "$0")")/git-trust-lib.sh"
 
 cwd=$(jq -r '.workspace.current_dir // .cwd // empty' 2>/dev/null)
 cwd=${cwd:-$PWD}
@@ -36,7 +38,8 @@ if [ -n "$top" ]; then
       git -C "$top" rev-parse -q --verify "refs/remotes/origin/$b" >/dev/null; then
       st="pushed since scan"
     fi
-    if [ -n "$(git -C "$top" status --porcelain 2>/dev/null | head -1)" ]; then st="$st, local changes"; fi
+    # status can run what the repo's config names, so only in a trusted one
+    if git_trust "$top" && [ -n "$(trusted_status --porcelain 2>/dev/null | head -1)" ]; then st="$st, local changes"; fi
     parts+=("$st")
   fi
 else
