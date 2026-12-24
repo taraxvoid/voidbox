@@ -124,6 +124,22 @@ x() {
   [ "${#lines[@]}" -eq 3 ]
 }
 
+@test "gde -l also shows older deployments still unfinished since the last success" {
+  # newest to oldest: blocked, waiting on a review, failed, success, forgotten review
+  Q2=$(jq -c '.data.r1.e0.nodes = [
+      [35, "PENDING", null], [34, "WAITING", "WAITING"], [33, "ERROR", "ERROR"],
+      [32, "ACTIVE", "SUCCESS"], [31, "WAITING", "WAITING"]
+    ] | .data.r1.e0.nodes |= map({databaseId: .[0], environment: "prod", ref: {name: "trunk"},
+      commit: {abbreviatedOid: "ddd44\(.[0])"}, creator: {login: "bot"}, createdAt: "2026-11-29T09:00:00Z",
+      state: .[1], latestStatus: (if .[2] then {state: .[2]} else null end)})' <<<"$Q2") \
+    run x "$GWS_ROOTS" 'gde -l'
+  [ "$status" -eq 0 ]
+  assert_line --index 1 --regexp '^org/three +35 +prod +ddd4435 +pending '
+  assert_line --index 2 --regexp '^org/three +34 +prod +ddd4434 +waiting '
+  assert_line --index 3 --regexp '^me/one +12 '
+  [ "${#lines[@]}" -eq 4 ]
+}
+
 @test "gde asks only unarchived repos with environments for their deployments" {
   x "$GWS_ROOTS" 'gde -l' >/dev/null
   run sed -n 2p "$QLOG"
@@ -223,7 +239,7 @@ FZF_STUB='fzf() { print -r -- "$*" >>$FZFLOG; tee -a $FZFIN | grep -E -- "$FZF_P
 
 @test "the gde action menu offers approve on a waiting deployment and reviews in its repo" {
   export FZFLOG=$BATS_TEST_TMPDIR/fzf.log FZFIN=$BATS_TEST_TMPDIR/fzf.in FZF_PICK='^approve$' LOG=$BATS_TEST_TMPDIR/review.log
-  export REVIEWS=$'55\tprod\tcan-approve\tDeploy\n56\tprod\tcan-approve\tDeploy\n57\tstaging\tcan-approve\tDeploy'
+  export REVIEWS=$'55\tprod\tcan-approve\tDeploy\ttrunk\tddd4444\n56\tprod\tcan-approve\tDeploy\ttrunk\tddd4444\n57\tstaging\tcan-approve\tDeploy\ttrunk\tddd4444\n58\tprod\tcan-approve\tDeploy\ttrunk\teee5555'
   export ROW=$'org/three\t21\tprod\tddd4444\twaiting\tbot\t1h'
   run x "$GWS_ROOTS" "$FZF_STUB"'
     _gdr_rows() { print -r -- "$GH_REPO" >>$LOG; print -r -- $REVIEWS }

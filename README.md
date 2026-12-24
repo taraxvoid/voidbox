@@ -58,7 +58,8 @@ The zsh config detects what is installed instead of branching on OS:
 - Shortcuts ending in `e` ("everywhere") cover many repos at once, with a REPO
   column: the checkouts below the cwd (`~/projects` or one tier of it), or all of
   `~/projects` from inside a repo. `gde` shows what each repo's default branch
-  has deployed to each environment, `gre` each workflow's latest run on the
+  has deployed to each environment (and any older deployment still waiting or
+  running ahead of it), `gre` each workflow's latest run on the
   default branch, failures first, `gpe` the open PRs with their checks, failing
   first, and `gie` the open issues, yours first. `gme` is `gpm` over the `gpe`
   list: pick PRs from any repo (tab for several) and squash-merge them, with the

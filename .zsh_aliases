@@ -1436,7 +1436,9 @@ _open_url() {
 }
 # gde: per repo and environment, the latest deployment of the default branch
 # (out of that environment's last 20; preview and branch environments drop out),
-# failing and waiting ones first. State is the latest status, else the
+# plus the older ones still unfinished since the last success: with a
+# concurrency group those hold up the latest, e.g. one waiting on a review.
+# Failing and waiting ones first. State is the latest status, else the
 # deployment's own (abandoned: it never ran, e.g. its review was rejected). The
 # first request finds each repo's default branch and environments, the second
 # one asks each environment for its own.
@@ -1453,13 +1455,15 @@ typeset -g _gde_query_jq='[.[] | select(. != null and (.isArchived | not) and .d
       + " }")
   | join(" ")'
 typeset -g _gde_jq=$_gd_age_jq'
-  def rank: if IN("failure", "error") then 0
-    elif IN("waiting", "pending", "queued", "in_progress", "abandoned") then 1 else 2 end;
+  def unfinished: IN("waiting", "pending", "queued", "in_progress");
+  def rank: if IN("failure", "error") then 0 elif unfinished or . == "abandoned" then 1 else 2 end;
+  def st: (.latestStatus.state // .state // "none") | ascii_downcase;
   [.[] | select(. != null) | .nameWithOwner as $r | .defaultBranchRef.name as $b
     | to_entries[] | select(.key | test("^e[0-9]+$")) | .value.nodes
-    | map(select(.ref.name == $b)) | first // empty
-    | ((.latestStatus.state // .state // "none") | ascii_downcase) as $st
-    | [$r, (.databaseId | tostring), .environment, (.commit.abbreviatedOid // "-"), $st,
+    | map(select(.ref.name == $b))
+    | (map(st | IN("success", "inactive")) | index(true)) as $done
+    | (.[:1] + (.[:$done][1:] | map(select(st | unfinished))))[]
+    | [$r, (.databaseId | tostring), .environment, (.commit.abbreviatedOid // "-"), st,
        (.creator.login // "-"), (.createdAt | age)]]
   | sort_by((.[4] | rank), .[0], .[2])[] | @tsv'
 _gde_rows() {
@@ -1473,14 +1477,16 @@ _gde_rows() {
   print -r -- "$data" | jq -r $_gde_jq
 }
 # _gde_act <row>: action menu for one gde row. A waiting deployment offers
-# approve/reject when you can review it, through gda/gdx's confirm.
+# approve/reject when you can review it, through gda/gdx's confirm. Only reviews
+# of the row's own commit count: another deployment waiting there has its own row.
 _gde_act() {
   local action reviews
   local -a f acts runs
   f=("${(@ps:\t:)1}")
   acts=("summary and history")
   if [[ ${f[5]} == waiting ]]; then
-    reviews=$(GH_REPO=${f[1]} _gdr_rows | awk -F'\t' -v e=${f[3]} '$2 == e && $3 == "can-approve"')
+    reviews=$(GH_REPO=${f[1]} _gdr_rows | awk -F'\t' -v e=${f[3]} -v s=${f[4]} \
+      '$2 == e && $3 == "can-approve" && $6 != "" && index(s, $6) == 1')
     [[ -n $reviews ]] && acts+=(approve reject)
   fi
   acts+=("deployments to ${f[3]} (gdl)" browser)
@@ -1494,7 +1500,7 @@ _gde_act() {
     browser) _open_url "https://github.com/${f[1]}/deployments/${f[3]// /%20}" ;;
   esac
 }
-#: gde [-l] [env] -- across repos (below the cwd, else ~/projects): what the default branch has deployed to each environment, failing and waiting first; fzf picker, then actions (approve, gdl, ...); -l prints the table
+#: gde [-l] [env] -- across repos (below the cwd, else ~/projects): what the default branch has deployed to each environment and what is holding that up, failing and waiting first; fzf picker, then actions (approve, gdl, ...); -l prints the table
 unalias gde 2>/dev/null
 gde() {
   local list=0 rows pick prev
