@@ -12,7 +12,8 @@
 # hook's fields, such as a new timeout), permissions.allow, permissions.deny and permissions.ask rules
 # missing from settings are appended, autoMode.environment is replaced (it describes
 # this setup as a whole; the other autoMode lists stay), the fragment's obsolete.excludedCommands and
-# obsolete.allowWrite entries (once added, now unsafe) are removed, the fragment's
+# obsolete.allowWrite entries (once added, now unsafe) and obsolete.ask rules (since
+# narrowed; ask beats allow) are removed, the fragment's
 # env entries are set (the fragment value wins), its gitConfig entries become
 # GIT_CONFIG_* env vars (see below), and every other
 # key is left alone.
@@ -61,11 +62,13 @@ new=$(jq --slurpfile f "$frag" --arg dot "$dot" '
       | .sandbox.credentials.files = merge(.sandbox.credentials.files; $frag.sandbox.credentials.files; .path)
       | .sandbox.credentials.envVars = merge(.sandbox.credentials.envVars; $frag.sandbox.credentials.envVars; .name)
     else . end)
-  # entries an earlier fragment added that are now unsafe; dropped wherever they are
+  # entries an earlier fragment added that are now unsafe or too broad; dropped wherever they are
   | (if $frag.obsolete.excludedCommands and .sandbox.excludedCommands then
       .sandbox.excludedCommands -= $frag.obsolete.excludedCommands else . end)
   | (if $frag.obsolete.allowWrite and .sandbox.filesystem.allowWrite then
       .sandbox.filesystem.allowWrite -= $frag.obsolete.allowWrite else . end)
+  | (if $frag.obsolete.ask and .permissions.ask then
+      .permissions.ask -= $frag.obsolete.ask else . end)
   | (if $frag.autoMode.environment then .autoMode.environment = $frag.autoMode.environment else . end)
   | (if $frag.env then .env = ((.env // {}) + $frag.env) else . end)
   # gitConfig {key: value}: git config for every git Claude runs, as GIT_CONFIG_*
