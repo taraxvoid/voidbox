@@ -172,6 +172,7 @@
       "Bash(gh repo clone*)",
       "Bash(gh repo fork*)",
       "Bash(gh cs *)",
+      "Read(~/.config/agent-gh/**)",
       "Bash(gh api *DELETE*)",
       "Bash(gh api * -X*)",
       "Bash(gh api * --method*)",
@@ -207,8 +208,7 @@
       "Bash(git push origin :*)",
       "Bash(gws *--yes*)",
       "Bash(gwclean *-y*)",
-      "Bash(gwclean *--confirm*)",
-      "Read(~/.config/agent-gh/**)"
+      "Bash(gwclean *--confirm*)"
     ],
     "ask": [
       "Edit(**/.github/workflows/**)",
