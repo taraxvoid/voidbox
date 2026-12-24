@@ -14,6 +14,8 @@
 # - $HOME/.claude/agents resolves to a directory with at least one persona
 # - every symlink in $HOME/.claude/scripts resolves
 # - every hook command in $HOME/.claude/settings.json that names a path exists
+# - Claude Code (the running binary, else `claude` on PATH) is at least
+#   AGENT_DOCTOR_MIN_CLAUDE; nothing is said when the version can't be read
 # - no open gh-aw failure issues ("[aw] ...") in AGENT_DOCTOR_REPOS
 #   (default taraxvoid/voidlife), cached for 6 hours
 set -uo pipefail
@@ -52,6 +54,21 @@ if command -v jq >/dev/null && [ -f "$HOME/.claude/settings.json" ]; then
   done < <(jq -r '.hooks // {} | .[][] | .hooks[]? | .command' "$HOME/.claude/settings.json" 2>/dev/null |
     sed -E "s/^bash '([^']+)'.*/\1/")
 fi
+
+# 2.1.321 fixed read-only Bash commands leaving the sandbox unprompted and deny
+# rules missing cp/mv into a directory; 2.1.332 added PreSkillShellCommand, which
+# the fragment hooks (older versions ignore it and open a dialog at start).
+min_claude=${AGENT_DOCTOR_MIN_CLAUDE:-2.1.332}
+ver_num() { local a b c; IFS=. read -r a b c <<<"$1"; echo $((10#$a * 10000000000 + 10#$b * 100000 + 10#$c)); }
+for bin in "${CLAUDE_CODE_EXECPATH:-}" claude; do
+  [ -n "$bin" ] || continue
+  # an npm install may report node's path, hence the "(Claude Code)" check
+  [[ $("$bin" --version 2>/dev/null) =~ ^([0-9]+\.[0-9]+\.[0-9]+).*\(Claude\ Code\) ]] || continue
+  have=${BASH_REMATCH[1]}
+  [ "$(ver_num "$have")" -ge "$(ver_num "$min_claude")" ] ||
+    warn "Claude Code $have is older than $min_claude: it may lack sandbox and deny-rule fixes, and guards don't see skills' inline shell. Fix: claude update, then restart the session"
+  break
+done
 
 if [ "${1:-}" != "--links" ] && command -v gh >/dev/null; then
   cache="${XDG_CACHE_HOME:-$HOME/.cache}/agent-doctor/chores"
