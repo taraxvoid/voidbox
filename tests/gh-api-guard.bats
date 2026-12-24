@@ -250,3 +250,13 @@ review_run() {
   [ "$status" -eq 1 ]
   [ ! -e "$BATS_TEST_TMPDIR/argv" ]
 }
+
+@test "on PreSkillShellCommand, denies writes but never rewrites a read (a rewrite blocks it)" {
+  skill() { jq -cn --arg c "$1" '{hook_event_name: "PreSkillShellCommand", tool_name: "Bash", tool_input: {command: $c}}' | gh-api-guard.sh; }
+  run skill "gh api repos/o/r -X POST"
+  [ "$status" -eq 2 ]
+  run guard "gh api repos/{owner}/{repo}/pulls"
+  assert_output --partial updatedInput
+  run skill "gh api repos/{owner}/{repo}/pulls"
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+}

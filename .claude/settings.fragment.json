@@ -232,15 +232,15 @@
           {
             "type": "command",
             "command": "$HOME/.local/bin/gws --refresh --bg"
-          },
+          }
+        ]
+      },
+      {
+        "hooks": [
           {
-            "hooks": [
-              {
-                "type": "command",
-                "command": "$HOME/.claude/scripts/agent-doctor.sh",
-                "timeout": 20
-              }
-            ]
+            "type": "command",
+            "command": "$HOME/.claude/scripts/agent-doctor.sh",
+            "timeout": 20
           }
         ]
       }
@@ -333,6 +333,32 @@
           {
             "type": "command",
             "command": "$HOME/.claude/scripts/bare-call-guard.sh"
+          }
+        ]
+      }
+    ],
+    "PreSkillShellCommand": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.claude/scripts/git-push-no-verify.sh",
+            "if": "Bash(git push*)",
+            "timeout": 600,
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "$HOME/.claude/scripts/git-remote-guard.sh",
+            "if": "Bash(git *)",
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "$HOME/.claude/scripts/gh-api-guard.sh",
+            "if": "Bash(gh *)",
+            "onFailure": "block"
           }
         ]
       }
