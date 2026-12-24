@@ -45,7 +45,7 @@ asks() {
     "git fetch origin pull/3/head:pr-3" "git ls-remote --heads origin" \
     "git ls-remote https://github.com/o/r" "gh pr view 3 --json title --jq .title" \
     "gh run view 1 --log-failed" "gh api repos/o/r/pulls" "gh api 'repos/{owner}/{repo}/pulls?per_page=5'" \
-    "gh search prs --owner x" "gh auth status" "gh pr checks 3 --watch" "gh --version" \
+    "gh search prs --owner x" "gh auth status" "gh pr checks 3 --watch" "gh coderabbit-review 3" "gh --version" \
     "gws" "gws --refresh --bg" "gwclean" "depot ci status 1" "depot ci run list"
 }
 

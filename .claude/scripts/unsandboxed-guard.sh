@@ -301,7 +301,7 @@ check_gh() {
     "label list" | "label create" | "cache list" | "org list") ;;
     "ruleset list" | "ruleset view" | "ruleset check" | "secret list" | "variable list" | "variable get") ;;
     "aw compile" | "aw version" | "aw status" | "aw list") ;;
-    "search "* | "api "* | "reply-thread "* | "resolve-thread "* | "pending-deploys "* | "status "* | "actions-lock "*) ;;
+    "search "* | "api "* | "reply-thread "* | "resolve-thread "* | "coderabbit-review "* | "pending-deploys "* | "status "* | "actions-lock "*) ;;
     "help "* | "version "* | " ") ;;
     "auth status")
       for w in "${T[@]:3}"; do
