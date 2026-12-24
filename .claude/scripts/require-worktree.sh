@@ -18,21 +18,23 @@ resolve() {
   case $p in /*) printf '%s' "$p" ;; *) printf '%s/%s' "$1" "$p" ;; esac
 }
 
-input=$(cat)
-tool=$(jq -r '.tool_name // empty' <<<"$input")
+# one jq for every field (each start costs milliseconds); @sh quotes them for eval
+tool='' file='' notebook='' cmd='' cwd=''
+eval "$(jq -r '@sh "tool=\(.tool_name // "" | tostring) file=\(.tool_input.file_path // "" | tostring)
+  notebook=\(.tool_input.notebook_path // "" | tostring) cmd=\(.tool_input.command // "" | tostring)
+  cwd=\(.cwd // "" | tostring)"')"
 case $tool in
-  Edit | Write) target=$(jq -r '.tool_input.file_path // empty' <<<"$input") ;;
-  NotebookEdit) target=$(jq -r '.tool_input.notebook_path // empty' <<<"$input") ;;
+  Edit | Write) target=$file ;;
+  NotebookEdit) target=$notebook ;;
   Bash)
     # Only `git commit` is gated; read-only commands run anywhere. Checked here as
     # well as by the settings.json `if` filter, which doesn't reliably narrow it.
-    cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
     # git, its global options (-C <dir>, -c <k=v>, --flags), then commit
     re='(^|[;&|(]|[[:space:]])git(([[:space:]]+-[Cc][[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*)[[:space:]]+commit([[:space:]]|$)'
     [[ $cmd =~ $re ]] || exit 0
     opts=${BASH_REMATCH[2]} before=${cmd%%"${BASH_REMATCH[0]}"*}
     # the commit runs where the last `cd <dir>` before it went, else the cwd...
-    target=$(jq -r '.cwd // empty' <<<"$input")
+    target=$cwd
     re_cd='(^|[;&|(])[[:space:]]*cd[[:space:]]+([^;&|[:space:]]+)'
     while [[ $before =~ $re_cd ]]; do
       target=$(resolve "$target" "${BASH_REMATCH[2]}")

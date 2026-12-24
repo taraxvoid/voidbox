@@ -10,9 +10,10 @@ set -uo pipefail
 keys='permissions tools network safe-outputs engine imports'
 
 input=$(cat)
-[ "$(jq -r '.tool_name // empty' <<<"$input")" = Edit ] ||
-  [ "$(jq -r '.tool_name // empty' <<<"$input")" = Write ] || exit 0
-file=$(jq -r '.tool_input.file_path // empty' <<<"$input")
+# one jq for every field (each start costs milliseconds); @sh quotes them for eval
+tool='' file=''
+eval "$(jq -r '@sh "tool=\(.tool_name // "" | tostring) file=\(.tool_input.file_path // "" | tostring)"' <<<"$input")"
+case $tool in Edit | Write) ;; *) exit 0 ;; esac
 case $file in */.github/workflows/*.md) ;; *) exit 0 ;; esac
 
 ask() {
@@ -30,7 +31,7 @@ sensitive() {
   yq -o=json -I=0 "{${sel%,}}" <<<"$fm" 2>/dev/null || echo 'unparsable'
 }
 
-if [ "$(jq -r '.tool_name' <<<"$input")" = Write ]; then
+if [ "$tool" = Write ]; then
   new=$(jq -r '.tool_input.content // empty' <<<"$input")
 else
   [ -f "$file" ] || exit 0

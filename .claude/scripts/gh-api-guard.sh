@@ -11,9 +11,12 @@
 set -uo pipefail
 [ "${CLAUDE_ALLOW_GH_API_WRITES:-}" = 1 ] && exit 0
 
-input=$(cat)
-[ "$(jq -r '.tool_name // empty' <<<"$input")" = Bash ] || exit 0
-cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
+# one jq for every field (each start costs milliseconds); @sh quotes them for eval
+tool='' cmd='' tool_input=''
+eval "$(jq -r '@sh "tool=\(.tool_name // "" | tostring) cmd=\(.tool_input.command // "" | tostring) tool_input=\(.tool_input | tojson)"')"
+[ "$tool" = Bash ] || exit 0
+while [[ $cmd == *$'\n' ]]; do cmd=${cmd%$'\n'}; done
+orig=$cmd
 cmd=${cmd//$'\n'/ }
 
 re='(^|[;&|(]|[[:space:]])gh[[:space:]]+api([[:space:]]+|$)'
@@ -106,7 +109,6 @@ fi
 # Quote bare {owner}/{repo}/{branch} words. Unquoted next to another quoted
 # argument they stop the sandbox matching `gh *` as an excluded command, so the
 # call runs sandboxed and dies with a misleading keychain TLS error.
-orig=$(jq -r '.tool_input.command // empty' <<<"$input")
 fixed=$(sed -E "s/(^|[[:space:]])([^[:space:]'\"]*\\{(owner|repo|branch)\\}[^[:space:]'\"]*)/\\1'\\2'/g" <<<"$orig")
 fixed=${fixed%$'\n'}
 
@@ -117,7 +119,7 @@ elif [ ${#ask[@]} -gt 0 ]; then
   out=$(jq -cn --arg r "${ask[0]}" '{hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $r}')
 fi
 if [ "$fixed" != "$orig" ]; then
-  out=$(jq -c --arg c "$fixed" --argjson i "$(jq -c '.tool_input' <<<"$input")" '. + {updatedInput: ($i + {command: $c})}' <<<"$out")
+  out=$(jq -c --arg c "$fixed" --argjson i "$tool_input" '. + {updatedInput: ($i + {command: $c})}' <<<"$out")
 fi
 [ "$out" = '{"hookEventName":"PreToolUse"}' ] || jq -cn --argjson o "$out" '{hookSpecificOutput: $o}'
 exit 0

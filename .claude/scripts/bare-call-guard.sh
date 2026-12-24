@@ -16,20 +16,19 @@
 set -uo pipefail
 [ "${CLAUDE_ALLOW_ANY_CALL_SHAPE:-}" = 1 ] && exit 0
 
-input=$(cat)
-[ "$(jq -r '.tool_name // empty' <<<"$input")" = Bash ] || exit 0
-cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
-
 settings=${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}
-pats=() words=()
-while IFS= read -r p; do
-  [ -n "$p" ] || continue
-  pats+=("$p") words+=("${p%% *}")
-done < <(jq -r '.sandbox.excludedCommands // [] | .[]' "$settings" 2>/dev/null)
-[ ${#pats[@]} -gt 0 ] || exit 0
+# This runs on every Bash call, so one jq reads the payload (stdin) and the
+# settings: each start costs milliseconds. @sh quotes the values for eval. alt is
+# the excluded commands' first words, joined for the regex below. No settings
+# file or no excluded commands: jq fails or pats is empty, and the call passes.
+tool='' cmd='' alt='' pats=()
+eval "$(jq -r --slurpfile s "$settings" '
+  [$s[0].sandbox.excludedCommands // [] | .[] | tostring | select(. != "")] as $p |
+  @sh "tool=\(.tool_name // "" | tostring) cmd=\(.tool_input.command // "" | tostring)",
+  @sh "alt=\($p | map(split(" ")[0]) | unique | join("|")) pats=(\($p))"' 2>/dev/null)"
+[ "$tool" = Bash ] && [ ${#pats[@]} -gt 0 ] || exit 0
 
 # cheap exit: none of the excluded commands' first words appear at all
-alt=$(printf '%s\n' "${words[@]}" | sort -u | paste -sd'|' -)
 [[ $cmd =~ (^|[^[:alnum:]_.-])($alt)([^[:alnum:]_.-]|$) ]] || exit 0
 
 Q=__Q__

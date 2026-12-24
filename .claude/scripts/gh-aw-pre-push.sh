@@ -7,13 +7,13 @@
 set -uo pipefail
 [ "${CLAUDE_SKIP_GH_AW_PUSH_CHECK:-}" = 1 ] && exit 0
 
-input=$(cat)
-[ "$(jq -r '.tool_name // empty' <<<"$input")" = Bash ] || exit 0
-cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
+# one jq for every field (each start costs milliseconds); @sh quotes them for eval
+tool='' cmd='' cwd=''
+eval "$(jq -r '@sh "tool=\(.tool_name // "" | tostring) cmd=\(.tool_input.command // "" | tostring) cwd=\(.cwd // "" | tostring)"')"
+[ "$tool" = Bash ] || exit 0
 re='(^|[;&|(]|[[:space:]])git[[:space:]]+push([[:space:]]|$)'
 [[ $cmd =~ $re ]] || exit 0
 
-cwd=$(jq -r '.cwd // empty' <<<"$input")
 [ -n "$cwd" ] && cd "$cwd" 2>/dev/null || exit 0
 top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$top" || exit 0

@@ -3,28 +3,33 @@
 # local git and the gws cache and never calls gh, so it stays fast.
 set -o pipefail
 
-input=$(cat)
-cwd=$(jq -r '.workspace.current_dir // .cwd // empty' <<<"$input" 2>/dev/null)
+cwd=$(jq -r '.workspace.current_dir // .cwd // empty' 2>/dev/null)
 cwd=${cwd:-$PWD}
 cache=${GWS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/gws.json}
-valid=0
-if [ -s "$cache" ] && jq -e .totals "$cache" >/dev/null 2>&1; then valid=1; fi
+top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)
+
+# one jq reads the cache: "1" if it is valid, then this worktree's state
+valid=0 st=''
+if [ -s "$cache" ]; then
+  {
+    read -r valid
+    read -r st
+  } < <(jq -r --arg p "$top" 'if .totals then 1 else 0 end,
+    (first(.items[]? | select(.path == $p))
+      | if .state == "tracked" then
+          (if .issue then "#\(.issue) " else "" end) + "tracked" + (if .pr then " (PR #\(.pr))" else "" end)
+        elif .state == "orphaned" then "orphan: \(.reason)"
+        else .state end)' "$cache" 2>/dev/null)
+  [ "$valid" = 1 ] || valid=0 st=''
+fi
 
 parts=()
-if top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null); then
+if [ -n "$top" ]; then
   main=$(dirname "$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir)")
   if [ "$top" = "$main" ]; then
     parts+=("$(basename "$main") ($(git -C "$top" symbolic-ref -q --short HEAD || echo detached))")
   else
     parts+=("$(basename "$main")/$(basename "$top")")
-    st=
-    if [ "$valid" = 1 ]; then
-      st=$(jq -r --arg p "$top" 'first(.items[] | select(.path == $p))
-        | if .state == "tracked" then
-            (if .issue then "#\(.issue) " else "" end) + "tracked" + (if .pr then " (PR #\(.pr))" else "" end)
-          elif .state == "orphaned" then "orphan: \(.reason)"
-          else .state end' "$cache")
-    fi
     st=${st:-not scanned}
     # the cache only refreshes at session start; a push since then shows here
     if [ "$st" = "orphan: never pushed" ] && b=$(git -C "$top" symbolic-ref -q --short HEAD) &&
