@@ -20,7 +20,9 @@ without the flag switches back. Existing real files are moved to
 
 The zsh config detects what is installed instead of branching on OS:
 
-- macOS: antidote, the Nerd Font cask and the two zsh plugins come from brew.
+- macOS: git, OpenSSH, coreutils, mergiraf, antidote, the Nerd Font cask and the two
+  zsh plugins come from brew (install Homebrew first, with its `brew shellenv` line
+  in `~/.zprofile`, which is not tracked; `install.sh` warns when it is missing).
 - Linux: `install.sh` apt-installs `zsh-autosuggestions` and
   `zsh-syntax-highlighting`, and clones antidote at a pinned commit
   into `~/.zsh/`. JetBrainsMono Nerd Font (into `~/.local/share/fonts`) is
@@ -146,8 +148,8 @@ and loaded by `tests/assert.bash` (bump them by hand; Renovate cannot see them).
 `jdx/mise-action`) plus a full-history gitleaks scan and the bats tests. Its
 install job runs `scripts/smoke-install.sh` in a clean Debian container:
 `install.sh -y` twice (the second run must change nothing), then an
-interactive zsh that must start without errors. macOS is not in CI (GitHub bills
-its minutes at 10x); run the same script locally after changing `install.sh`. gitleaks is feature-complete
+interactive zsh that must start without errors. A second job runs the same script
+on a macOS runner. gitleaks is feature-complete
 upstream; move to betterleaks once it reaches 1.x.
 
 Renovate (`renovate.json`, weekly, 3-day minimum release age) bumps the mise tools

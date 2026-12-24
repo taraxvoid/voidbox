@@ -212,32 +212,53 @@ fi
 # versions are years old.
 # eza is the exception: the author's apt repo (Linux) or brew (macOS) is used
 # because the release binary ships no zsh completion and the packages do.
+
+# runs <tool>: it starts from $HOME. command -v is not enough for uv and bun: a
+# project that pins one leaves a mise shim on PATH, which fails everywhere else.
+runs() { (cd "$HOME" && "$1" --version) >/dev/null 2>&1; }
+if [ "$OS" = Darwin ]; then
+  # a fresh Homebrew is not on PATH until a login shell reads ~/.zprofile
+  for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+    if [ -x "$b" ]; then eval "$("$b" shellenv bash)"; break; fi
+  done
+  command -v brew >/dev/null \
+    || echo "warning: Homebrew not found; skipping git, coreutils, eza, openssh, the zsh plugins and the font. Install it from https://brew.sh and re-run" >&2
+fi
 if [ "$OS" = Darwin ] && command -v brew >/dev/null; then
   command -v mise >/dev/null || brew install --quiet mise
-  command -v uv >/dev/null || brew install --quiet uv
-  command -v bun >/dev/null || brew install --quiet oven-sh/bun/bun
+  runs uv || brew install --quiet uv
+  runs bun || brew install --quiet oven-sh/bun/bun
   command -v eza >/dev/null || brew install --quiet eza
   # syntax-aware merge driver (.gitconfig); without it git merge-file does the merge
   command -v mergiraf >/dev/null || brew install --quiet mergiraf
   # Apple's ssh/ssh-keygen/ssh-agent are built without FIDO2, so -sk (YubiKey) keys
   # need brew's OpenSSH (which pulls in libfido2)
   brew list --formula openssh >/dev/null 2>&1 || brew install --quiet openssh
-  # zsh plugins .zshrc sources from brew's prefix (Linux gets them from apt and
-  # the pinned antidote clone below)
-  for f in antidote zsh-autosuggestions zsh-syntax-highlighting; do
+  # git: Apple's lags behind, and its xcrun wrapper makes each call about twice as slow
+  # coreutils: GNU tools .zshrc puts on PATH, and timeout for git-autofetch
+  # the rest: zsh plugins .zshrc sources from brew's prefix (Linux gets them from
+  # apt and the pinned antidote clone below)
+  for f in git coreutils antidote zsh-autosuggestions zsh-syntax-highlighting; do
     brew list --formula "$f" >/dev/null 2>&1 || brew install --quiet "$f"
   done
+  # ~/.zprofile is not tracked here (Homebrew's installer says what to put in it);
+  # without it /etc/zprofile leaves Apple's git and ssh ahead of brew's
+  brew_prefix=$(brew --prefix)
+  if [ "$(PATH=/usr/bin:/bin zsh -lc 'whence -p git' 2>/dev/null)" != "$brew_prefix/bin/git" ]; then
+    # shellcheck disable=SC2016 # printed for the reader to paste, not expanded
+    printf 'warning: login shells do not use brew'"'"'s git. Add this line to ~/.zprofile:\n  eval "$(%s/bin/brew shellenv zsh)"\n' "$brew_prefix" >&2
+  fi
 else
   PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
   if ! command -v mise >/dev/null; then
     say "installing mise"
     curl -fsSL https://mise.run | sh >/dev/null
   fi
-  if ! command -v uv >/dev/null; then
+  if ! runs uv; then
     say "installing uv"
     curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh >/dev/null
   fi
-  if ! command -v bun >/dev/null; then
+  if ! runs bun; then
     say "installing bun"
     curl -fsSL https://bun.sh/install | SHELL=/bin/sh bash >/dev/null
   fi
