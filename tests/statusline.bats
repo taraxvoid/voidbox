@@ -74,3 +74,23 @@ cache() { # cache <path> <state> <reason> <pr|null> <issue|null> <orphans>
   git -C "$wt" push -q -u origin worktree-feat
   [ "$(line "$wt")" = "app/worktree-feat - pushed since scan" ]
 }
+
+@test "context and rate limit usage are appended, rounded" {
+  main=$(make_repo personal/app)
+  out=$(jq -cn --arg d "$main" '{workspace: {current_dir: $d},
+    context_window: {used_percentage: 42}, rate_limits: {five_hour: {used_percentage: 60.7}}}' | statusline.sh)
+  [ "$out" = "app (main) - ctx 42% - 5h 61%" ]
+}
+
+@test "null context and missing rate limits are left out" {
+  main=$(make_repo personal/app)
+  out=$(jq -cn --arg d "$main" '{workspace: {current_dir: $d}, context_window: {used_percentage: null}}' | statusline.sh)
+  [ "$out" = "app (main)" ]
+}
+
+@test "zero usage still shows, and rate limits show without context" {
+  main=$(make_repo personal/app)
+  out=$(jq -cn --arg d "$main" '{workspace: {current_dir: $d},
+    rate_limits: {five_hour: {used_percentage: 0}}}' | statusline.sh)
+  [ "$out" = "app (main) - 5h 0%" ]
+}
