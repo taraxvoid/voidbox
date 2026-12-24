@@ -11,9 +11,10 @@
 # seconds (default 8) lets the stop through.
 set -o pipefail
 
-input=$(cat)
-[ "$(jq -r '.stop_hook_active // false' <<<"$input" 2>/dev/null)" = true ] && exit 0
-cwd=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)
+# one jq for every field (each start costs milliseconds); @sh quotes them for eval
+active='' cwd=''
+eval "$(jq -r '@sh "active=\(.stop_hook_active // false | tostring) cwd=\(.cwd // "" | tostring)"' 2>/dev/null)"
+[ "$active" = true ] && exit 0
 [ -n "$cwd" ] || exit 0
 gws=$(command -v gws || echo "$HOME/.local/bin/gws")
 [ -x "$gws" ] || exit 0

@@ -15,15 +15,15 @@
 set -uo pipefail
 [ "${CLAUDE_ALLOW_GIT_REMOTE_ANYWHERE:-}" = 1 ] && exit 0
 
-input=$(cat)
-[ "$(jq -r '.tool_name // empty' <<<"$input")" = Bash ] || exit 0
-cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
+# one jq for every field (each start costs milliseconds); @sh quotes them for eval
+tool='' cmd='' cwd=''
+eval "$(jq -r '@sh "tool=\(.tool_name // "" | tostring) cmd=\(.tool_input.command // "" | tostring) cwd=\(.cwd // "" | tostring)"')"
+[ "$tool" = Bash ] || exit 0
 re='^[[:space:]]*git[[:space:]]+(push|fetch|ls-remote)([[:space:]]|$)'
 [[ $cmd =~ $re ]] || exit 0
 
 block() { echo "Blocked: $1. Unsandboxed git would read config from it." >&2; exit 2; }
 
-cwd=$(jq -r '.cwd // empty' <<<"$input")
 [ -n "$cwd" ] && cd "$cwd" 2>/dev/null || exit 0
 # outside a repo (ls-remote <url>) there is no repo config to worry about
 gitdir=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || exit 0
