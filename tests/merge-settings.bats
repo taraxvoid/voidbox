@@ -94,6 +94,12 @@ setup() {
 $HOME/.claude/scripts/agent-doctor.sh'
 }
 
+@test "a nested agent-doctor entry from an earlier merge is replaced by a real one" {
+  echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"$HOME/.local/bin/gws --refresh --bg"},{"hooks":[{"type":"command","command":"$HOME/.claude/scripts/agent-doctor.sh","timeout":20}]}]}]}}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq -c .hooks.SessionStart "$s")" = "$(jq -c .hooks.SessionStart "$frag")" ]
+}
+
 @test "the credential guards also cover skills' inline shell and fail closed" {
   echo '{}' >"$s"
   merge-settings.sh "$frag" "$s"

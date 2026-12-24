@@ -18,7 +18,17 @@ fake_claude() { printf '#!/bin/sh\necho "%s"\n' "$2" >"$1" && chmod +x "$1"; }
   for v in 2.1.332 2.1.1000 2.2.0 3.0.0; do
     fake_claude "$BATS_TEST_TMPDIR/bin/claude" "$v (Claude Code)"
     run agent-doctor.sh --links
-    [ "$status" -eq 0 ] && [ -z "$output" ]
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+  done
+}
+
+@test "reports a malformed minimum instead of calling the version old" {
+  fake_claude "$BATS_TEST_TMPDIR/bin/claude" "2.1.400 (Claude Code)"
+  for v in 2.2 v2.1.332; do
+    AGENT_DOCTOR_MIN_CLAUDE=$v run agent-doctor.sh --links
+    assert_output --partial "AGENT_DOCTOR_MIN_CLAUDE=$v is not a version"
+    refute_output --partial "is older than"
   done
 }
 
