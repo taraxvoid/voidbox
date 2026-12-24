@@ -272,3 +272,13 @@ with_dispatcher() {
   git -C "$main" commit -q --allow-empty -m again
   grep -qx custom-pre-commit "$log"
 }
+
+@test "srt also hides the logins Claude's sandbox hides by default" {
+  setup_srt
+  wt=$(repo_with_hook 0)
+  export HOME=$BATS_TEST_TMPDIR/home
+  mkdir -p "$HOME/.aws"
+  run in_repo "git push" "$wt"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.filesystem.denyRead' "$FAKE_SRT_DIR/cfg.json")" = "[\"$HOME/.aws\"]" ]
+}

@@ -1,7 +1,11 @@
 {
   "obsolete": {
     "excludedCommands": [
-      "git pull *"
+      "git pull *",
+      "git -C * push *",
+      "git -C * fetch *",
+      "git -C * pull *",
+      "git -C * ls-remote *"
     ],
     "allowWrite": [
       "~/.local/share/mise",
@@ -334,6 +338,15 @@
           {
             "type": "command",
             "command": "$HOME/.claude/scripts/bare-call-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.claude/scripts/unsandboxed-guard.sh"
           }
         ]
       }
