@@ -199,7 +199,7 @@ scan_repo() {
   branches=$(git -C "$main" for-each-ref --format='%(refname:short)%09%(objectname)' refs/heads)
   while IFS=$'\t' read -r -u 3 branch head; do
     [ -n "$branch" ] || continue
-    if printf '%s\n' "$checked_out" | grep -qxF -- "$branch"; then continue; fi
+    if grep -qxF -- "$branch" <<<"$checked_out"; then continue; fi
     if [ "$(git -C "$main" rev-list --count "$head" --not --remotes)" = 0 ] &&
       ! pending_pr has "$repo" "$branch"; then continue; fi
     classify "$main" "$repo" "" "$branch" "$head" "$prs" "$base"

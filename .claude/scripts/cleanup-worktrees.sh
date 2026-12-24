@@ -61,8 +61,8 @@ while IFS=$'\t' read -r -u 3 path branch head locked; do
   prs=$(cd "$main" && gh pr list --head "$branch" --state all --limit 50 \
     --json state,headRefOid --jq '.[] | "\(.state) \(.headRefOid)"')
   if [ -z "$prs" ]; then say "skip   $path ($branch: no PR)"; continue; fi
-  if printf '%s\n' "$prs" | grep -q '^OPEN '; then say "skip   $path ($branch: PR open)"; continue; fi
-  if ! printf '%s\n' "$prs" | grep -q " $head\$"; then
+  if grep -q '^OPEN ' <<<"$prs"; then say "skip   $path ($branch: PR open)"; continue; fi
+  if ! grep -q " $head\$" <<<"$prs"; then
     say "skip   $path ($branch: HEAD differs from every PR head, unmerged commits?)"; continue
   fi
   if [ -n "$(git -C "$path" status --porcelain 2>/dev/null)" ]; then

@@ -16,11 +16,13 @@ patterns=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$list" || true)
 
 fail=0
 # names of staged files whose path or added lines match (the match is not printed)
-while IFS= read -r f; do
-  if printf '%s\n' "$f" | grep -qiF -- "$patterns" \
-    || git diff --cached --no-color -U0 -- "$f" | grep '^+' | grep -qiF -- "$patterns"; then
+while IFS= read -r -d '' f; do
+  # Not `git diff | grep -q`: grep -q exits at the first match, and under
+  # pipefail the SIGPIPE that gives git makes a match in a big diff look like none.
+  added=$(git --literal-pathspecs diff --cached --no-ext-diff --no-color -U0 -- "$f" | LC_ALL=C sed -n 's/^+//p')
+  if grep -qiF -- "$patterns" <<<"$f" || grep -qiF -- "$patterns" <<<"$added"; then
     echo "check-private-strings: $f adds a string listed in $list" >&2
     fail=1
   fi
-done < <(git diff --cached --name-only --diff-filter=d)
+done < <(git diff --cached --name-only -z --diff-filter=d) # -z: other output quotes non-ASCII names
 exit "$fail"
