@@ -1,9 +1,9 @@
 #!/bin/sh
 # Start the agent-browser daemon that Claude's sandboxed `agent-browser` calls
 # drive, through /tmp/claude/ab/dev.sock (see README, "agent-browser"). Run at
-# login by the agent-browser-daemon LaunchAgent on macOS, or by hand when the
-# daemon has stopped. Safe to re-run: with the daemon up it only opens
-# about:blank in it.
+# login and every few minutes after by the agent-browser-daemon LaunchAgent on
+# macOS, or by hand. Does nothing while a daemon of the installed version is
+# listening, so a re-run leaves its open page alone.
 #
 # launchd starts this with a bare PATH, so the places install.sh may have found
 # agent-browser in (bun's global bin, Homebrew) go on it here.
@@ -13,4 +13,12 @@ export AGENT_BROWSER_SOCKET_DIR=/tmp/claude/ab
 export AGENT_BROWSER_IDLE_TIMEOUT_MS=0
 # /tmp is emptied on reboot
 mkdir -p "$AGENT_BROWSER_SOCKET_DIR"
+# A dead daemon leaves its socket file behind, so connect to it. After an
+# upgrade the old daemon still listens; the open below replaces it.
+if nc -w 2 -U "$AGENT_BROWSER_SOCKET_DIR/dev.sock" </dev/null >/dev/null 2>&1; then
+  running=
+  # no trailing newline in the file, so read fails even though it reads
+  { read -r running <"$AGENT_BROWSER_SOCKET_DIR/dev.version"; } 2>/dev/null || :
+  [ "agent-browser $running" != "$(agent-browser --version)" ] || exit 0
+fi
 exec agent-browser --session dev open about:blank

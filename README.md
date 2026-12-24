@@ -341,8 +341,9 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   On macOS the Claude step of `install.sh` installs a LaunchAgent
   (`.config/launchd/agent-browser-daemon.plist`, copied to
   `~/Library/LaunchAgents`) that runs it at login, since `/tmp` is emptied on
-  reboot. launchd does not restart a daemon that dies later, and Linux has no
-  unit for it: run `agent-browser-daemon` from your own shell then. Without a
+  reboot, and every 5 minutes after, which starts a daemon again if it has died
+  or `agent-browser` has been upgraded. Linux has no unit for it: run
+  `agent-browser-daemon` from your own shell. Without a
   daemon, a sandboxed call tries to start its own, can't bind the socket, and
   fails with "Daemon process exited during startup". The client passes the Claude session's sandbox proxy
   along, so the browser's network traffic goes through the same domain
