@@ -57,11 +57,12 @@ fi
 
 # 2.1.321 fixed read-only Bash commands leaving the sandbox unprompted and deny
 # rules missing cp/mv into a directory; 2.1.332 added PreSkillShellCommand, which
-# the fragment hooks (older versions ignore it and open a dialog at start).
-min_claude=${AGENT_DOCTOR_MIN_CLAUDE:-2.1.332}
+# the fragment hooks (older versions ignore it and open a dialog at start); 2.1.341
+# hides stored cloud logins (~/.aws and the like) from sandboxed commands.
+min_claude=${AGENT_DOCTOR_MIN_CLAUDE:-2.1.341}
 if ! [[ $min_claude =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  warn "AGENT_DOCTOR_MIN_CLAUDE=$min_claude is not a version like 2.1.332; using 2.1.332"
-  min_claude=2.1.332
+  warn "AGENT_DOCTOR_MIN_CLAUDE=$min_claude is not a version like 2.1.341; using 2.1.341"
+  min_claude=2.1.341
 fi
 ver_num() { local a b c; IFS=. read -r a b c <<<"$1"; echo $((10#$a * 10000000000 + 10#$b * 100000 + 10#$c)); }
 for bin in "${CLAUDE_CODE_EXECPATH:-}" claude; do

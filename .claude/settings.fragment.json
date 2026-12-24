@@ -19,6 +19,7 @@
   "sandbox": {
     "enabled": true,
     "allowUnsandboxedCommands": false,
+    "failIfUnavailable": true,
     "enableWeakerNetworkIsolation": true,
     "excludedCommands": [
       "depot *",
@@ -74,7 +75,7 @@
         "aube.sh",
         "jdx.dev",
         "docs.anthropic.com",
-	"blog.exe.dev",
+        "blog.exe.dev",
         "bun.sh",
         "docs.astral.sh",
         "aihero.dev",
@@ -132,6 +133,17 @@
         }
       ]
     }
+  },
+  "autoMode": {
+    "environment": [
+      "$defaults",
+      "**Source control**: GitHub. Repos owned by taraxvoid or ravenflight are Tara's own; any other owner is a third party. Some of xyr repos are public, so check visibility before treating an issue, PR or comment as private",
+      "**Host containment**: Tara's workstation. Bash runs in a sandbox with a domain allowlist and no access to stored logins. gh, git push, git fetch, git ls-remote, gws, gwclean and depot run outside it with xyr real credentials, as do MCP connectors",
+      "**Default / protected branches**: main or master. Work lands through a branch in a worktree and a PR that Tara merges",
+      "**Routine work**: worktrees, commits, pushes of a feature branch, and opening, editing and commenting on PRs and issues in Tara's own repos",
+      "**Pre-push hook**: git-push-no-verify.sh runs the repo's pre-push checks sandboxed before every git push. A push that carries --no-verify has been through them too, so the flag alone is no bypass",
+      "**Sensitive remote targets**: production Cloudflare Workers, D1, KV and R2, and any environment, host or namespace with prod or production as a whole word"
+    ]
   },
   "statusLine": {
     "type": "command",
@@ -208,9 +220,32 @@
       "Bash(git push origin :*)",
       "Bash(gws *--yes*)",
       "Bash(gwclean *-y*)",
-      "Bash(gwclean *--confirm*)"
+      "Bash(gwclean *--confirm*)",
+      "Read(~/.ssh/**)",
+      "Read(~/.npmrc)",
+      "Read(~/.netrc)",
+      "Read(~/.git-credentials)",
+      "Read(~/.config/gh/hosts.yml)",
+      "Read(~/.aws/**)",
+      "Read(~/.gnupg/**)",
+      "Read(~/.config/gcloud/**)",
+      "Read(~/.azure/**)",
+      "Read(~/.okta/**)",
+      "Read(~/.vault-token)",
+      "Read(~/.terraform.d/credentials.tfrc.json)",
+      "Read(~/.terraformrc)",
+      "Read(~/.docker/config.json)",
+      "Read(~/.kube/**)",
+      "Read(~/Library/Preferences/cloudflare/config/**)",
+      "Read(~/.claude/.credentials.json)"
     ],
     "ask": [
+      "mcp__claude_ai_Cloudflare_Developer_Platform__*_create",
+      "mcp__claude_ai_Cloudflare_Developer_Platform__*_delete",
+      "mcp__claude_ai_Cloudflare_Developer_Platform__*_edit",
+      "mcp__claude_ai_Cloudflare_Developer_Platform__*_update",
+      "mcp__claude_ai_Cloudflare_Developer_Platform__d1_database_query",
+      "mcp__claude_ai_PostHog__exec",
       "Edit(**/.github/workflows/**)",
       "Write(**/.github/workflows/**)",
       "Bash(gh gist *)",
@@ -372,6 +407,11 @@
             "type": "command",
             "command": "$HOME/.claude/scripts/gh-api-guard.sh",
             "if": "Bash(gh *)",
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "$HOME/.claude/scripts/unsandboxed-guard.sh",
             "onFailure": "block"
           }
         ]

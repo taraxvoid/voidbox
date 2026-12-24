@@ -107,7 +107,8 @@ $HOME/.claude/scripts/agent-doctor.sh'
   run jq -r '.hooks.PreSkillShellCommand[].hooks[] | "\(.command | split("/") | last) \(.onFailure)"' "$s"
   assert_output 'git-push-no-verify.sh block
 git-remote-guard.sh block
-gh-api-guard.sh block'
+gh-api-guard.sh block
+unsandboxed-guard.sh block'
 }
 
 @test "write-block and deny-instead-of-prompt stay out of the attended fragment" {
@@ -281,4 +282,22 @@ gh-api-guard.sh block'
   [ "$(jq '[.sandbox.network.allowedDomains[] | select(. == "github.com")] | length' "$s")" = 1 ]
   [ "$(jq '[.sandbox.credentials.files[] | select(.path == "~/.ssh")] | length' "$s")" = 1 ]
   [ "$(jq -r '.sandbox.credentials.files[] | select(.path == "~/.ssh") | .mode' "$s")" = mask ]
+}
+
+@test "autoMode.environment is replaced, the other autoMode lists kept" {
+  echo '{"autoMode":{"soft_deny":["mine"],"environment":["old repo"]}}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq -c .autoMode.soft_deny "$s")" = '["mine"]' ]
+  [ "$(jq -c .autoMode.environment "$s")" = "$(jq -c .autoMode.environment "$frag")" ]
+  # without it the built-in entries would be lost
+  [ "$(jq -r '.autoMode.environment[0]' "$frag")" = '$defaults' ]
+}
+
+@test "no session without a sandbox, and logins are off limits to the Read tool" {
+  echo '{}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq .sandbox.failIfUnavailable "$s")" = true ]
+  for r in 'Read(~/.ssh/**)' 'Read(~/.aws/**)' 'Read(~/.config/gh/hosts.yml)'; do
+    [ "$(jq --arg r "$r" '.permissions.deny | index($r) != null' "$s")" = true ]
+  done
 }

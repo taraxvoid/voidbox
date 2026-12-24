@@ -15,7 +15,7 @@ setup() {
 fake_claude() { printf '#!/bin/sh\necho "%s"\n' "$2" >"$1" && chmod +x "$1"; }
 
 @test "silent at or above the minimum Claude Code version" {
-  for v in 2.1.332 2.1.1000 2.2.0 3.0.0; do
+  for v in 2.1.341 2.1.1000 2.2.0 3.0.0; do
     fake_claude "$BATS_TEST_TMPDIR/bin/claude" "$v (Claude Code)"
     run agent-doctor.sh --links
     [ "$status" -eq 0 ]
@@ -25,7 +25,7 @@ fake_claude() { printf '#!/bin/sh\necho "%s"\n' "$2" >"$1" && chmod +x "$1"; }
 
 @test "reports a malformed minimum instead of calling the version old" {
   fake_claude "$BATS_TEST_TMPDIR/bin/claude" "2.1.400 (Claude Code)"
-  for v in 2.2 v2.1.332; do
+  for v in 2.2 v2.1.341; do
     AGENT_DOCTOR_MIN_CLAUDE=$v run agent-doctor.sh --links
     assert_output --partial "AGENT_DOCTOR_MIN_CLAUDE=$v is not a version"
     refute_output --partial "is older than"
@@ -33,11 +33,11 @@ fake_claude() { printf '#!/bin/sh\necho "%s"\n' "$2" >"$1" && chmod +x "$1"; }
 }
 
 @test "warns below the minimum, comparing numbers and not text" {
-  for v in 2.1.331 2.1.99 2.0.999 1.9.9; do
+  for v in 2.1.340 2.1.99 2.0.999 1.9.9; do
     fake_claude "$BATS_TEST_TMPDIR/bin/claude" "$v (Claude Code)"
     run agent-doctor.sh --links
     [ "$status" -eq 1 ]
-    assert_output --partial "Claude Code $v is older than 2.1.332"
+    assert_output --partial "Claude Code $v is older than 2.1.341"
   done
 }
 

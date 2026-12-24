@@ -3,13 +3,15 @@
 # Merge a tracked settings fragment into a machine's Claude settings.json:
 # statusLine is replaced, sandbox.enabled is set (plus allowUnsandboxedCommands=false
 # when the fragment asks for strict mode, allowLocalBinding=true when it asks for local
-# servers, enableWeakerNetworkIsolation=true when it asks for trustd) and its
+# servers, enableWeakerNetworkIsolation=true when it asks for trustd,
+# failIfUnavailable=true when it asks for no session without a sandbox) and its
 # allowlists (excluded commands, write dirs and
 # their denied subdirs, domains, unix socket paths, credential files by path, env vars by name) are unioned with what is
 # there (existing entries win), each hook entry is appended to its event unless one of
 # its commands is already registered there (that hook then takes the fragment
 # hook's fields, such as a new timeout), permissions.allow, permissions.deny and permissions.ask rules
-# missing from settings are appended, the fragment's obsolete.excludedCommands and
+# missing from settings are appended, autoMode.environment is replaced (it describes
+# this setup as a whole; the other autoMode lists stay), the fragment's obsolete.excludedCommands and
 # obsolete.allowWrite entries (once added, now unsafe) are removed, the fragment's
 # env entries are set (the fragment value wins), its gitConfig entries become
 # GIT_CONFIG_* env vars (see below), and every other
@@ -48,6 +50,7 @@ new=$(jq --slurpfile f "$frag" --arg dot "$dot" '
       | (if $frag.sandbox.network.allowLocalBinding == true then .sandbox.network.allowLocalBinding = true else . end)
       | (if $frag.sandbox.allowUnsandboxedCommands == false then .sandbox.allowUnsandboxedCommands = false else . end)
       | (if $frag.sandbox.enableWeakerNetworkIsolation == true then .sandbox.enableWeakerNetworkIsolation = true else . end)
+      | (if $frag.sandbox.failIfUnavailable == true then .sandbox.failIfUnavailable = true else . end)
       | .sandbox.excludedCommands = merge(.sandbox.excludedCommands; $frag.sandbox.excludedCommands; .)
       | .sandbox.filesystem.allowWrite = merge(.sandbox.filesystem.allowWrite; $frag.sandbox.filesystem.allowWrite; .)
       | .sandbox.filesystem.denyWrite = merge(.sandbox.filesystem.denyWrite; $frag.sandbox.filesystem.denyWrite; .)
@@ -63,6 +66,7 @@ new=$(jq --slurpfile f "$frag" --arg dot "$dot" '
       .sandbox.excludedCommands -= $frag.obsolete.excludedCommands else . end)
   | (if $frag.obsolete.allowWrite and .sandbox.filesystem.allowWrite then
       .sandbox.filesystem.allowWrite -= $frag.obsolete.allowWrite else . end)
+  | (if $frag.autoMode.environment then .autoMode.environment = $frag.autoMode.environment else . end)
   | (if $frag.env then .env = ((.env // {}) + $frag.env) else . end)
   # gitConfig {key: value}: git config for every git Claude runs, as GIT_CONFIG_*
   # env entries. A key already there gets the fragment value; a new one is

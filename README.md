@@ -121,9 +121,10 @@ The zsh config detects what is installed instead of branching on OS:
 deny rules, and Claude Code's built-in sandbox with its write, network and
 credential allowlists, plus `~/.claude/plans` so plans can be written
 sandboxed) into `~/.claude/settings.json`, backing it up first; the
-rest of that file stays machine-specific. The sandbox keeps its "retry
-unsandboxed" escape hatch until you set `sandbox.allowUnsandboxedCommands` to
-`false` yourself.
+rest of that file stays machine-specific. It also turns off
+the sandbox's "retry unsandboxed" escape hatch, and Claude Code won't start where
+the sandbox can't run (`sandbox.failIfUnavailable`; on Linux that means installing
+`bubblewrap` and `socat`).
 
 `.config/devin/config.json` (Devin CLI/Desktop permissions, fetch allows and
 the `--sandbox` domain/exclusion lists) is linked whole. Approval grants made
@@ -352,11 +353,12 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   Separators and redirects inside quotes don't count, and fd duplication
   (`2>&1`) is allowed. Override with `CLAUDE_ALLOW_ANY_CALL_SHAPE=1`.
 - PreToolUse hooks don't fire for a skill's inline shell (`` !`cmd` ``), so
-  `git-push-no-verify.sh`, `git-remote-guard.sh` and `gh-api-guard.sh` are also
-  wired to `PreSkillShellCommand`, with `onFailure: "block"`. A hook there can
-  only block, so what `gh-api-guard.sh` would ask about is refused. That event
+  `git-push-no-verify.sh`, `git-remote-guard.sh`, `gh-api-guard.sh` and
+  `unsandboxed-guard.sh` are also wired to `PreSkillShellCommand`, with
+  `onFailure: "block"`. A hook there can only block, so what the last two would ask
+  about is refused. That event
   needs Claude Code 2.1.332, and 2.1.321 fixed a sandbox escape and a deny-rule
-  gap, so `agent-doctor.sh` (SessionStart) warns below 2.1.332 (override with
+  gap, so `agent-doctor.sh` (SessionStart) warns below 2.1.341 (override with
   `AGENT_DOCTOR_MIN_CLAUDE`).
 - Two Claude Code settings are left out on purpose, because these sessions are
   attended. `permissions.blockWritesOutsideWorkingDirectories` removes
@@ -370,6 +372,16 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   `gh gist`, `gh repo create`, `gh release create`, and `gh issue/pr create` or
   `comment` aimed at another repo (`-R`/`--repo`) ask. Claude fetches PR branches
   with `git fetch` instead.
+- The sandbox covers Bash only, so `permissions.deny` also keeps the Read tool out of
+  stored logins (SSH, npm, gh, cloud providers, Docker, Kubernetes). Claude Code
+  applies those rules to sandboxed commands as well.
+- Connectors run with their own logins, outside the sandbox. Calls that change
+  Cloudflare resources or query D1, and every PostHog call (one tool does both reads
+  and writes), ask first. To turn a connector off on one machine, add
+  `"deniedMcpServers": [{"serverName": "claude.ai <Name>"}]` to its settings.
+- `autoMode.environment` tells auto mode's classifier what this setup is: whose
+  repos are whose, what runs outside the sandbox, what counts as production. The
+  merge replaces that list and leaves the other `autoMode` lists alone.
 - `~/worktrees` is not writable as a whole. Claude Code adds the session's own
   worktree, so one session can't plant a `mise.toml` or `lefthook.yml` in another
   repo's worktree.
