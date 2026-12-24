@@ -54,9 +54,10 @@ dir=$target
 [ "$tool" = Bash ] || dir=$(dirname "$target")
 while [ ! -d "$dir" ] && [ "$dir" != / ]; do dir=$(dirname "$dir"); done
 
-gitdir=$(git -C "$dir" rev-parse --path-format=absolute --git-dir 2>/dev/null) || exit 0
-common=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0
-[ "$gitdir" = "$common" ] || exit 0
+# one git for both paths, a line each: starting git is most of this hook's time.
+# They are the same only in a main checkout.
+dirs=$(git -C "$dir" rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null) || exit 0
+[ "${dirs%%$'\n'*}" = "${dirs#*$'\n'}" ] || exit 0
 
 cat >&2 <<MSG
 Blocked: $target is in a repo's main checkout. Call EnterWorktree (short
