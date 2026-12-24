@@ -217,7 +217,12 @@ A private app can only be installed on the account that owns it, so each owner
    ~/.claude/scripts/agent-gh.sh --setup <owner> <client-id> ~/Downloads/<key>.pem
    ```
 
-`agent-gh.sh --check <owner>` shows the token's repos and permissions. The key and the
+Then run `agent-gh.sh --check <owner>`: it gets a new token and lists its permissions and
+repos. Run it again after any change to the app, since a cached token keeps its old
+permissions for up to an hour. If the permissions don't match the link above, set them on
+the app's own page (`https://github.com/settings/apps/<app>/permissions`); the
+installation page, where you pick the repos, only shows them. In a repo of that owner
+that isn't picked, Claude can't push, comment or see private code. The key and the
 cached token live in `~/.config/agent-gh/<owner>/`, which sandboxed commands and the
 Read tool can't open. To undo it, delete that dir and the app.
 
