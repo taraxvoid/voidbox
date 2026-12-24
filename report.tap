@@ -1,0 +1,5 @@
+1..4
+ok 1 installs when claude is not installed
+ok 2 installs when claude is outdated
+ok 3 skips when claude is current
+ok 4 does nothing when herdr is missing
