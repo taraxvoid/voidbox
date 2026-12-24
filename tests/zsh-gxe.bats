@@ -350,9 +350,10 @@ FZF_STUB='fzf() { print -r -- "$*" >>$FZFLOG; tee -a $FZFIN | grep -E -- "$FZF_P
   [ "$(cat "$LOG")" = "pr edit 12" ]
 }
 
-# gme needs a terminal: GME swaps that check out, and stubs gpm to log its args
-# and fail for the repo $FAIL
+# gme needs a terminal and an fzf binary (CI has none): GME swaps out the terminal
+# check, fakes the binary, and stubs gpm to log its args and fail for repo $FAIL
 GME='functions[gme]=${functions[gme]/-t 1/-n 1}
+  commands[fzf]=/usr/bin/false
   gpm() { print -r -- "$*" >>$LOG; [[ $2 != ${FAIL:-} ]] }
 '
 
@@ -375,6 +376,10 @@ GME='functions[gme]=${functions[gme]/-t 1/-n 1}
   run x "$GWS_ROOTS" "$FZF_STUB$GME"'gme -y'
   [ "$status" -eq 1 ]
   [ "$(cat "$LOG")" = "-R me/one 5 -y" ]
+  # gpm reads --auto as a flag even where it is another flag's value
+  rm "$LOG"
+  run x "$GWS_ROOTS" "$FZF_STUB$GME"'gme -t --auto'
+  [ "$(cat "$LOG")" = "-R me/one 5 -t --auto" ]
 }
 
 @test "gme merges nothing when the pick is cancelled, a PR is named or there is no terminal" {

@@ -1565,9 +1565,10 @@ gme() {
   local -a f repos
   local -A prs
   for a in "$@"; do
+    # before the value skip: gpm takes these as flags wherever they sit
+    [[ $a == (-y|--yes|--confirm|--auto) ]] && skip=1
     if (( value )); then value=0; continue; fi
     case $a in
-      -y|--yes|--confirm|--auto) skip=1 ;;
       -A|--author-email|-b|--body|-F|--body-file|--match-head-commit|-t|--subject) value=1 ;;
       -R*|--repo|--repo=*) print -u2 "gme: covers every repo; for one, use gpm -R"; return 2 ;;
       -*) ;;
