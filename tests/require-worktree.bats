@@ -79,3 +79,24 @@ edit_hook() { jq -cn --arg f "$1" '{tool_name: "Edit", tool_input: {file_path: $
   CLAUDE_ALLOW_MAIN_EDITS=1 run bash_hook "$c -m x" "$main"
   [ "$status" -eq 0 ]
 }
+
+@test "tells them apart from a subdirectory, one that does not exist yet included" {
+  mkdir "$main/sub" "$wt/sub"
+  run edit_hook "$main/sub/new/file"
+  [ "$status" -eq 2 ]
+  run edit_hook "$wt/sub/new/file"
+  [ "$status" -eq 0 ]
+}
+
+@test "allows edits outside a repo" {
+  mkdir "$BATS_TEST_TMPDIR/plain"
+  run edit_hook "$BATS_TEST_TMPDIR/plain/file"
+  [ "$status" -eq 0 ]
+}
+
+@test "blocks edits in a main checkout whose path holds a newline" {
+  odd=$BATS_TEST_TMPDIR/$'line\nbreak'
+  git init -q "$odd"
+  run edit_hook "$odd/file"
+  [ "$status" -eq 2 ]
+}
