@@ -93,3 +93,10 @@ edit_hook() { jq -cn --arg f "$1" '{tool_name: "Edit", tool_input: {file_path: $
   run edit_hook "$BATS_TEST_TMPDIR/plain/file"
   [ "$status" -eq 0 ]
 }
+
+@test "blocks edits in a main checkout whose path holds a newline" {
+  odd=$BATS_TEST_TMPDIR/$'line\nbreak'
+  git init -q "$odd"
+  run edit_hook "$odd/file"
+  [ "$status" -eq 2 ]
+}
