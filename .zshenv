@@ -67,3 +67,9 @@ _path_user_dirs_last() {
   path=(${path:|user_dirs} $user_dirs)
 }
 _path_user_dirs_last
+
+# Inside Claude Code, gh acts as the GitHub App set up for the repo's owner, if any
+# (agent-gh.sh). A function, since mise puts gh's own dir first on PATH.
+if [[ -n $CLAUDECODE && -x $HOME/.claude/scripts/agent-gh.sh ]]; then
+  gh() { "$HOME/.claude/scripts/agent-gh.sh" "$@" }
+fi

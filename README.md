@@ -189,6 +189,50 @@ merges into `~/.claude/settings.json`: `WorktreeCreate` and `WorktreeRemove` run
 the matching script; `PreToolUse` runs `require-worktree.sh` for
 `Edit|Write|NotebookEdit` and for `Bash` with `if: Bash(git commit*)`.
 
+## Claude's GitHub identity
+
+Claude can act on GitHub as a GitHub App of yours instead of as you: its PRs,
+comments and pushes are by `<app>[bot]`, with a token that lasts an hour and reaches
+only the repos and permissions the app was given. Inside Claude Code, `gh` (a function
+in `.zshenv`) and git's credential helper run `.claude/scripts/agent-gh.sh`, which gets
+that token and hands it to the real `gh`. Your own shells keep your login. Until an app
+is set up for a repo's owner, Claude uses your login there too.
+
+A private app can only be installed on the account that owns it, so each owner
+(your account, each org) needs one:
+
+1. Register it. This link fills in the form for a personal account; for an org start
+   from `https://github.com/organizations/<org>/settings/apps/new` with the same
+   parameters. App names are unique across GitHub, so change it if it is taken.
+
+   ```
+   https://github.com/settings/apps/new?name=taraxvoid-agent&url=https://github.com/taraxvoid/voidbox&public=false&webhook_active=false&contents=write&pull_requests=write&issues=write&actions=read&checks=read&statuses=read
+   ```
+
+2. On the app's page, note the client ID and generate a private key (a `.pem` download).
+3. Under "Install App", install it on the account, for the repos Claude works in.
+4. Store it, then delete the downloaded key:
+
+   ```sh
+   ~/.claude/scripts/agent-gh.sh --setup <owner> <client-id> ~/Downloads/<key>.pem
+   ```
+
+`agent-gh.sh --check <owner>` shows the token's repos and permissions. The key and the
+cached token live in `~/.config/agent-gh/<owner>/`, which sandboxed commands and the
+Read tool can't open. To undo it, delete that dir and the app.
+
+- If an app is set up but no token can be had, the call fails; it never falls back to
+  your login. To run Claude as you, start it with `CLAUDE_GH_AS_TARA=1`.
+- With the permissions above Claude can't push changes to `.github/workflows`, re-run or
+  start workflows, or read or set secrets. Add Workflows or Actions (write) to the app if
+  you want that back.
+- An app is not a user: `@me` and `gh api user` don't work for it, and its PRs don't show
+  in your `--author @me` lists (`gplm`).
+- This names and limits what Claude does through `gh` and git. It doesn't remove your own
+  login, which stays in the keychain (see the known gaps below).
+- `gwclean`, `gws` and the hooks are scripts that call `gh` directly, so they keep using
+  your login.
+
 ## Claude gh api guard
 
 `gh` runs outside the sandbox with real credentials, so `gh api` is kept read-only

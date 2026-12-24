@@ -97,6 +97,10 @@
           "mode": "deny"
         },
         {
+          "path": "~/.config/agent-gh",
+          "mode": "deny"
+        },
+        {
           "path": "~/Library/Preferences/cloudflare/config",
           "mode": "deny"
         }
@@ -203,7 +207,8 @@
       "Bash(git push origin :*)",
       "Bash(gws *--yes*)",
       "Bash(gwclean *-y*)",
-      "Bash(gwclean *--confirm*)"
+      "Bash(gwclean *--confirm*)",
+      "Read(~/.config/agent-gh/**)"
     ],
     "ask": [
       "Edit(**/.github/workflows/**)",

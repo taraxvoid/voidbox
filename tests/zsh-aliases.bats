@@ -61,6 +61,15 @@ z() {
   refute_output --partial "checked out"
 }
 
+@test "gpo trusts a PR by your own agent app, but no other app" {
+  mkdir -p "$HOME/.config/agent-gh/me"
+  echo 'my-agent[bot]' >"$HOME/.config/agent-gh/me/bot"
+  GIT_TOP=$HOME/projects/personal/app run z '_pr_trust_ok app/my-agent 5'
+  [ "$status" -eq 0 ]
+  GIT_TOP=$HOME/projects/personal/app run z '_pr_trust_ok app/other 5 </dev/null'
+  [ "$status" -eq 1 ]
+}
+
 @test "gpo checks out your own PR, or any PR outside the trusted tiers, without asking" {
   GIT_TOP=$HOME/projects/personal/app GH_AUTHOR=me run z 'gpo 5'
   assert_output --partial "checked out 5"

@@ -73,3 +73,13 @@ tooldir() { zenv UV_TOOL_DIR; }
   SANDBOX_RUNTIME=1 BUN_INSTALL_CACHE_DIR=/b run zenv BUN_INSTALL_CACHE_DIR
   [ "$output" = /b ]
 }
+
+@test "gh is agent-gh.sh inside Claude Code only" {
+  mkdir -p "$HOME/.claude/scripts"
+  printf '#!/bin/sh\necho "agent $*"\n' >"$HOME/.claude/scripts/agent-gh.sh"
+  chmod +x "$HOME/.claude/scripts/agent-gh.sh"
+  CLAUDECODE=1 ZDOTDIR=$BATS_TEST_DIRNAME/.. run zsh -c 'gh pr view 1'
+  assert_output --partial "agent pr view 1"
+  CLAUDECODE='' ZDOTDIR=$BATS_TEST_DIRNAME/.. run zsh -c 'whence -w gh'
+  refute_output --partial function
+}
