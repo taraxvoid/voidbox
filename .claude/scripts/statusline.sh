@@ -1,9 +1,19 @@
 #!/usr/bin/env bash
-# Claude Code status line: repo/worktree - this worktree's gws state. Reads only
-# local git and the gws cache and never calls gh, so it stays fast.
+# Claude Code status line: repo/worktree - this worktree's gws state - context and
+# 5-hour rate limit used. Reads only the payload, local git and the gws cache and
+# never calls gh, so it stays fast.
 set -o pipefail
 
-cwd=$(jq -r '.workspace.current_dir // .cwd // empty' 2>/dev/null)
+# one jq reads the payload, one value per line; a percentage is blank when missing
+# (context before the first reply, rate limits outside Pro/Max plans)
+{
+  IFS= read -r cwd
+  read -r ctx
+  read -r five
+} < <(jq -r 'def pct: if type == "number" then round else "" end;
+  (.workspace.current_dir // .cwd // ""),
+  (.context_window.used_percentage | pct),
+  (.rate_limits.five_hour.used_percentage | pct)' 2>/dev/null)
 cwd=${cwd:-$PWD}
 cache=${GWS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/gws.json}
 top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)
@@ -51,6 +61,9 @@ if [ "$valid" = 1 ]; then
   age=$((($(date +%s) - $(date -r "$cache" +%s)) / 86400))
   if [ "$age" -ge 1 ]; then parts+=("scan ${age}d old"); fi
 fi
+
+if [ -n "$ctx" ]; then parts+=("ctx $ctx%"); fi
+if [ -n "$five" ]; then parts+=("5h $five%"); fi
 
 out=${parts[0]}
 for p in "${parts[@]:1}"; do out="$out - $p"; done
