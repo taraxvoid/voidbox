@@ -133,9 +133,16 @@ done
 # Other accounts and private hosts go in the untracked ~/.ssh/config.local.
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
 link .ssh/config
-# dx reads these (references to Dashlane entries, not secrets); link the dir only
-# if this machine has none of its own (a link means it is already ours).
-if [ -L "$HOME/.config/dashlane" ] || [ ! -e "$HOME/.config/dashlane" ]; then link .config/dashlane; fi
+# dx reads these (references to Dashlane entries, not secrets). Link the dir if
+# this machine has none of its own (a link means it is already ours); otherwise
+# link only the groups it lacks, leaving its files alone.
+if [ -L "$HOME/.config/dashlane" ] || [ ! -e "$HOME/.config/dashlane" ]; then
+  link .config/dashlane
+else
+  for f in .config/dashlane/*.env; do
+    [ -e "$HOME/$f" ] || [ -L "$HOME/$f" ] || link "$f"
+  done
+fi
 
 # --- dev tiers: sandbox, mise trust, git hooks, auto-fetch -------------------
 # Repos live in ~/projects/{personal,ravenflight,untrusted} (worktrees mirror that
