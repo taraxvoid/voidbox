@@ -323,6 +323,18 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   which models misread as a sandbox limit; the block message names the fix.
   Separators and redirects inside quotes don't count, and fd duplication
   (`2>&1`) is allowed. Override with `CLAUDE_ALLOW_ANY_CALL_SHAPE=1`.
+- PreToolUse hooks don't fire for a skill's inline shell (`` !`cmd` ``), so
+  `git-push-no-verify.sh`, `git-remote-guard.sh` and `gh-api-guard.sh` are also
+  wired to `PreSkillShellCommand`, with `onFailure: "block"`. A hook there can
+  only block, so what `gh-api-guard.sh` would ask about is refused. That event
+  needs Claude Code 2.1.332, and 2.1.321 fixed a sandbox escape and a deny-rule
+  gap, so `agent-doctor.sh` (SessionStart) warns below 2.1.332 (override with
+  `AGENT_DOCTOR_MIN_CLAUDE`).
+- Two Claude Code settings are left out on purpose, because these sessions are
+  attended. `permissions.blockWritesOutsideWorkingDirectories` removes
+  `EnterWorktree` and `ExitWorktree`, which the worktree rule depends on.
+  `permissions.denyInsteadOfPrompting` removes `AskUserQuestion` and the plan mode
+  tools, and reaches subagents. Unattended runs are where they fit.
 - `gh` subcommands that leave code behind, print the token or check out code
   unsandboxed (which runs the post-checkout hook and so mise) are denied: `gh alias
   set/import`, `gh extension`, `gh config set`, `gh auth status -t`, `gh auth

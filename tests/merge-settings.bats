@@ -24,7 +24,7 @@ setup() {
   run merge-settings.sh "$frag" "$s"
   [ "$status" -eq 0 ]
   [ "$(jq -r .statusLine.command "$s")" = '$HOME/.claude/scripts/statusline.sh' ]
-  [ "$(jq '.hooks.SessionStart | length' "$s")" = 1 ]
+  [ "$(jq '.hooks.SessionStart | length' "$s")" = 2 ]
   [ "$(jq '.hooks.Stop[0].hooks[0].timeout' "$s")" = 20 ]
 }
 
@@ -79,6 +79,33 @@ setup() {
   [ "$(jq -r '.hooks.WorktreeCreate[0].hooks[0].command' "$s")" = '$HOME/.claude/scripts/worktree-create.sh' ]
   [ "$(jq '.hooks.WorktreeRemove | length' "$s")" = 1 ]
   [ "$(jq -r '.permissions.deny[0]' "$s")" = 'Bash(git worktree remove*)' ]
+}
+
+@test "every fragment hook is a runnable entry, not a nested group" {
+  run jq -c '[.hooks[][].hooks[] | select((.type | type) != "string" or (.command | type) != "string")]' "$frag"
+  assert_output '[]'
+}
+
+@test "a machine with only the gws SessionStart hook gains agent-doctor" {
+  echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"$HOME/.local/bin/gws --refresh --bg"}]}]}}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  run jq -r '.hooks.SessionStart[].hooks[].command' "$s"
+  assert_output '$HOME/.local/bin/gws --refresh --bg
+$HOME/.claude/scripts/agent-doctor.sh'
+}
+
+@test "the credential guards also cover skills' inline shell and fail closed" {
+  echo '{}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  run jq -r '.hooks.PreSkillShellCommand[].hooks[] | "\(.command | split("/") | last) \(.onFailure)"' "$s"
+  assert_output 'git-push-no-verify.sh block
+git-remote-guard.sh block
+gh-api-guard.sh block'
+}
+
+@test "write-block and deny-instead-of-prompt stay out of the attended fragment" {
+  # they remove EnterWorktree and AskUserQuestion (README, sandbox boundaries)
+  [ "$(jq '.permissions | has("blockWritesOutsideWorkingDirectories") or has("denyInsteadOfPrompting")' "$frag")" = false ]
 }
 
 @test "deny rules are appended once, keeping existing ones and their order" {
