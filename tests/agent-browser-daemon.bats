@@ -153,7 +153,8 @@ SH
 }
 
 run_installer() {
-  run env -i HOME="$HOME" PATH="$bin" LAUNCHCTL_LOG="$LAUNCHCTL_LOG" \
+  # no brew: an empty prefix keeps install.sh from finding this machine's
+  run env -i HOME="$HOME" PATH="$bin" HOMEBREW_PREFIX="$BATS_TEST_TMPDIR/no-brew" LAUNCHCTL_LOG="$LAUNCHCTL_LOG" \
     LAUNCHCTL_LOADED="$LAUNCHCTL_LOADED" LAUNCHCTL_SOURCE="$LAUNCHCTL_SOURCE" \
     LAUNCHCTL_FAIL_BOOTSTRAP="${LAUNCHCTL_FAIL_BOOTSTRAP:-0}" \
     "$root/install.sh" --from-here "$@"

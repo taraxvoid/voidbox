@@ -216,11 +216,11 @@ fi
 # runs <tool>: it starts from $HOME. command -v is not enough for uv and bun: a
 # project that pins one leaves a mise shim on PATH, which fails everywhere else.
 runs() { (cd "$HOME" && "$1" --version) >/dev/null 2>&1; }
-if [ "$OS" = Darwin ]; then
-  # a fresh Homebrew is not on PATH until a login shell reads ~/.zprofile
-  for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
-    if [ -x "$b" ]; then eval "$("$b" shellenv bash)"; break; fi
-  done
+if [ "$OS" = Darwin ] && ! command -v brew >/dev/null; then
+  # a fresh Homebrew is not on PATH until a login shell reads ~/.zprofile (on
+  # Intel it is: /usr/local/bin is a default PATH dir)
+  b=${HOMEBREW_PREFIX:-/opt/homebrew}/bin/brew
+  if [ -x "$b" ]; then eval "$("$b" shellenv bash)"; fi
   command -v brew >/dev/null \
     || echo "warning: Homebrew not found; skipping git, coreutils, eza, openssh, the zsh plugins and the font. Install it from https://brew.sh and re-run" >&2
 fi
