@@ -214,6 +214,11 @@ never a method or query, so it cannot delete, edit or merge anything through the
 Thread node IDs (and the REST comment IDs to reply to) come from a
 `gh api graphql` query over `reviewThreads`, which the hook allows because it is read-only.
 
+`gh coderabbit-review <pr> [owner/repo]` comments `@coderabbitai review` on a PR and is
+in `permissions.allow` too. `gh pr comment` with `-R`/`--repo` stays an `ask` rule, and ask
+rules beat allow rules, so allowing that one comment needs its own command. The alias
+fixes the body and refuses extra arguments, so it can post nothing else.
+
 Deployment reviews (environments with required reviewers) work the same way. `gh
 pending-deploys` lists waiting runs with their environments and is in
 `permissions.allow`. `gh review-deploy <approved|rejected> <run-id> [comment]` looks up
