@@ -85,20 +85,3 @@ jobs:
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }} # avoid GitHub API rate limits
 
-  # The same smoke test on a macOS runner. Free and unlimited only because this
-  # repo is public (private repos bill macOS minutes at 10x): if it goes private
-  # again, drop this job and run scripts/smoke-install.sh locally.
-  install-macos:
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: install.sh smoke test
-        run: |
-          export MISE_TRUSTED_CONFIG_PATHS="$GITHUB_WORKSPACE"
-          scripts/smoke-install.sh
-        env:
-          MISE_GITHUB_TOKEN: ${{ github.token }} # avoid GitHub API rate limits
