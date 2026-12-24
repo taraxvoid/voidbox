@@ -125,7 +125,7 @@ and npm and pnpm (set in their user config by `install.sh`).
 ## Checks
 
 Tool versions are pinned in `mise.toml` (`mise install`, then `lefthook install` once per clone). `lefthook.yml` runs on pre-commit: `shellcheck`
-on the shell scripts, `zsh -n` on the zsh files, `jactionlint` and `zizmor` on the
+on the shell scripts, `zsh -n` on the zsh files, `arbitre` and `zizmor` on the
 workflows, `typos` on everything (exceptions in `_typos.toml`), and a staged-diff
 `gitleaks` scan.
 On pre-push, `scripts/bats-changed.sh` runs the bats tests matching the pushed files

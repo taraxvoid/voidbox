@@ -28,7 +28,7 @@ jobs:
       # The tools pinned in mise.toml, the same versions lefthook runs locally.
       - uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
         with:
-          version: 2026.10.5
+          version: 2026.12.13 # 2026.12.11 or later knows arbitre
           cache: false # no cache to poison; installs take seconds
 
       - name: Secrets scan
@@ -39,9 +39,9 @@ jobs:
       - name: shellcheck
         run: shellcheck install.sh scripts/*.sh .claude/scripts/*.sh .local/bin/* .config/git/template/hooks/* tests/fake-gh/gh
 
-      - name: Workflow lint (jactionlint, zizmor)
+      - name: Workflow lint (arbitre, zizmor)
         run: |
-          jactionlint
+          arbitre
           zizmor --format=github .github/workflows/
         env:
           GH_TOKEN: ${{ github.token }} # zizmor's online audits (known-vulnerable actions)
