@@ -70,3 +70,13 @@ setup() {
   run cleanup-worktrees.sh -n "$repo"
   assert_output --partial "would remove $wt"
 }
+
+@test "a machine's own dashlane dir gets only the groups it lacks" {
+  mkdir -p "$HOME/.config/dashlane"
+  echo 'MINE=1' >"$HOME/.config/dashlane/infra.env"
+  "$repo/install.sh" --link-only >/dev/null
+  [ ! -L "$HOME/.config/dashlane" ]
+  [ ! -L "$HOME/.config/dashlane/infra.env" ]
+  [ "$(cat "$HOME/.config/dashlane/infra.env")" = 'MINE=1' ]
+  [ "$(readlink "$HOME/.config/dashlane/ghcr.env")" = "$HOME/.dotfiles/.config/dashlane/ghcr.env" ]
+}
