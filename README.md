@@ -1,5 +1,17 @@
-# dotfiles
-My configs
+# voidbox
+
+My agentic development sandbox: coding agents get room to work, inside limits
+they can't talk their way out of. Also my dotfiles.
+
+- **Network allowlist:** sandboxed commands reach only the domains they need
+- **Credentials out of reach:** SSH keys and cloud logins are unreadable to sandboxed commands
+- **Human in the loop:** agents work in worktrees and open PRs; pushes to `main`
+  and force-pushes are denied, merges and workflow edits ask first
+- **Untrusted code stays boxed:** `sbx` runs third-party repos with no tokens
+  and only that repo writable
+
+How it works, known gaps included: [Claude sandbox boundaries](#claude-sandbox-boundaries)
+and [Project trust tiers](#project-trust-tiers).
 
 ## Setup (macOS, Debian/Ubuntu, ChromeOS Crostini)
 
