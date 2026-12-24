@@ -46,7 +46,9 @@ The zsh config detects what is installed instead of branching on OS:
   `~/projects` from inside a repo. `gde` shows what each repo's default branch
   has deployed to each environment, `gre` each workflow's latest run on the
   default branch, failures first, `gpe` the open PRs with their checks, failing
-  first, and `gie` the open issues, yours first. All four are pickers with an
+  first, and `gie` the open issues, yours first. `gme` is `gpm` over the `gpe`
+  list: pick PRs from any repo (tab for several) and squash-merge them, with the
+  same flags and confirms. The other four are pickers with an
   action menu (approve a waiting deployment, failed-step logs, rerun, the `gps`
   and `gis` menus, ...) that runs the repo-scoped shortcut in that repo. The rest
   (`gdl`, `gds`, `gps`, `gis`, `grs`, ...) stay on the current repo. Editing a PR
