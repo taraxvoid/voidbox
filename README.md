@@ -476,7 +476,9 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   or `agent-browser` has been upgraded. Linux has no unit for it: run
   `agent-browser-daemon` from your own shell. Without a
   daemon, a sandboxed call tries to start its own, can't bind the socket, and
-  fails with "Daemon process exited during startup". The client passes the Claude session's sandbox proxy
+  fails with "Daemon process exited during startup". So does `--session` with any
+  name but `dev`, since that needs a daemon of its own; CLAUDE.md tells Claude not
+  to pass it. All Claude sessions therefore share one browser. The client passes the Claude session's sandbox proxy
   along, so the browser's network traffic goes through the same domain
   allowlist. The sandbox hands every Bash command fresh proxy credentials, so
   the daemon relaunches the browser (dropping open tabs, cookies set by the
