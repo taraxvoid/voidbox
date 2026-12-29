@@ -545,12 +545,11 @@ zm() {
   assert_output --partial "Approve and squash-merge #7?"
   assert_output --partial "rc=1"
   refute_output --partial "pr review"
-  # a failed approval skips that PR's merge and stops an unattended run
+  # a failed approval skips that PR's merge, not the later PRs
   run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"; [[ $* != "pr review 3 "* ]] }
     gpm -y --approve --no-auto 3 4; print rc=$?; cat "$HOME/gh-calls"'
-  assert_output --partial "rc=1"
-  refute_output --partial "pr merge"
-  refute_output --partial "pr review 4"
+  assert_output --regexp 'rc=1.*gh pr review 3 --approve.*gh pr review 4 --approve.*gh pr merge 4 --squash'
+  refute_output --partial "pr merge 3"
 }
 
 @test "gpm --auto passes through without asking or probing" {
@@ -786,7 +785,7 @@ JSON
   assert_output --partial "#5: no open review threads"
 }
 
-@test "gpm merges every PR given, expands A-B ranges, and stops at a failure when unattended" {
+@test "gpm merges every PR given, expands A-B ranges, and carries on after a failure" {
   AUTO=true run zm 'gpm 3 "#5" 8-10; cat "$HOME/gh-calls"'
   [ "$status" -eq 0 ]
   for n in 3 5 8 9 10; do [[ "$output" == *"gh pr merge $n --squash --auto"* ]]; done
@@ -797,13 +796,17 @@ JSON
   refute_output --partial "pr merge"
   run zm 'gpm -y --no-auto -R o/r 3 4; cat "$HOME/gh-calls"'
   assert_output --regexp 'gh pr merge 3 --squash -R o/r.*gh pr merge 4 --squash -R o/r'
-  # unattended (-y/--confirm), a failed merge stops the rest and gpm exits 1
-  for flag in -y --confirm; do
+  # a failed merge does not stop the rest, and gpm exits 1
+  for flag in -y --confirm --auto; do
     run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"; [[ $* != "pr merge 3 "* ]] }
       gpm '$flag' --no-auto 3 4; print rc=$?; cat "$HOME/gh-calls"'
-    assert_output --regexp 'rc=1.*gh pr merge 3 --squash'
-    refute_output --partial "pr merge 4"
+    assert_output --regexp 'rc=1.*gh pr merge 3 --squash.*gh pr merge 4 --squash'
   done
+  # same when GitHub refuses the auto-merge gpm chose itself; its error shows
+  AUTO=true run zm 'functions[gh_ok]=$functions[gh]
+    gh() { gh_ok "$@"; [[ $* == "pr merge 3 "* ]] && { print -u2 "GraphQL: refused"; return 1 }; return 0 }
+    gpm -y 3 4; print rc=$?; cat "$HOME/gh-calls"'
+  assert_output --regexp 'GraphQL: refused.*rc=1.*gh pr merge 3 --squash --auto.*gh pr merge 4 --squash --auto'
 }
 
 @test "gpm updates a later BEHIND PR after an earlier one merged now; --no-update skips it" {
@@ -817,14 +820,13 @@ JSON
       [[ $* == *mergeStateStatus\ -q* ]] && print BEHIND; return 0 }
     gpm -y --no-auto --no-update 3 4; cat "$HOME/gh-calls"'
   refute_output --partial "update-branch"
-  # an update that fails (conflicts) stops an unattended run before the merge
+  # an update that fails (conflicts) skips that PR's merge, not the later PRs
   run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"
       [[ $* == *mergeStateStatus\ -q* ]] && print BEHIND
-      [[ $* != "pr update-branch"* ]] }
+      [[ $* != "pr update-branch 4"* ]] }
     gpm -y --no-auto 3 4 5; print rc=$?; cat "$HOME/gh-calls"'
-  assert_output --regexp 'rc=1.*update-branch 4'
+  assert_output --regexp 'rc=1.*update-branch 4.*update-branch 5.*pr merge 5'
   refute_output --partial "pr merge 4"
-  refute_output --partial "pr merge 5"
 }
 
 # zc <code>: run code with gh (calls to $HOME/gh-calls) and claude (prints its
