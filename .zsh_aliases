@@ -456,17 +456,17 @@ alias gma="git merge --abort"
 # BLOCKED or BEHIND); otherwise, or with --no-auto or --admin, it merges now.
 # Auto-merge does not ask; merging now confirms first unless given -y/--yes
 # (dropped before `gh pr merge`) or an explicit --auto (passed through). Other
-# flags pass through (e.g. `gpm --admin`) and apply to every PR. -y/--yes/--confirm
-# merges unattended: it stops at the first PR that fails (conflict, failing
-# required checks, ...) and leaves the rest untouched. Without it, a failed or
-# declined PR does not stop the rest. Either way gpm then exits 1.
+# flags pass through (e.g. `gpm --admin`) and apply to every PR. A PR that fails
+# (auto-merge not allowed, conflict, failing required checks, GitHub API error,
+# ...) or is declined never stops the rest, with or without -y/--auto: gh's
+# error is printed, gpm goes on to the next PR and exits 1 at the end.
 # Once a PR has merged now (not just auto-merge enabled), each later PR that is
 # BEHIND gets `gh pr update-branch` first; --no-update skips that. A branch that
 # will not update (conflicts) counts as a failure like a failed merge.
 # --approve approves each PR just before merging it or enabling auto-merge (after
 # the confirm, so a declined PR is not approved), for repos whose rules want a
 # code owner review. A failed approval (your own PR) counts as a failure too.
-#: gpm [pr...] [--approve] [-y|--confirm] [--no-auto] [--no-update] [merge flags] -- squash-merge PRs in order (A-B is a range; bare, this branch's PR, else pick, tab for several); --approve approves each first; auto-merge when the repo allows it, else confirms; updates later BEHIND PRs after a merge; -y skips confirms and stops at the first failure
+#: gpm [pr...] [--approve] [-y|--confirm] [--no-auto] [--no-update] [merge flags] -- squash-merge PRs in order (A-B is a range; bare, this branch's PR, else pick, tab for several); --approve approves each first; auto-merge when the repo allows it, else confirms; updates later BEHIND PRs after a merge; -y skips confirms; a PR that fails does not stop the rest
 unalias gpm 2>/dev/null
 gpm() {
   local target label a repo REPLY st skip=0 auto=1 upd=1 approve=0 merged=0 rc=0
@@ -523,7 +523,7 @@ gpm() {
       done
       if [[ $st == BEHIND ]]; then
         print -u2 -- "Updating $label with its base branch"
-        gh pr update-branch $target ${repo:+-R $repo} || { rc=1; (( skip )) && break; continue }
+        gh pr update-branch $target ${repo:+-R $repo} || { rc=1; continue }
       fi
     fi
     if (( auto )) && _gh_pr_auto_ok $target $repo; then
@@ -533,9 +533,9 @@ gpm() {
         print -u2 -- "Enabling auto-merge for $label (merge state $REPLY)"
       fi
       if (( approve )); then
-        gh pr review $target --approve ${repo:+-R $repo} || { rc=1; (( skip )) && break; continue }
+        gh pr review $target --approve ${repo:+-R $repo} || { rc=1; continue }
       fi
-      gh pr merge $target --squash --auto "${args[@]}" || { rc=1; (( skip )) && break }
+      gh pr merge $target --squash --auto "${args[@]}" || rc=1
       continue
     fi
     if (( ! skip )); then
@@ -544,9 +544,9 @@ gpm() {
       _confirm "$a $label${args:+ (${args[*]})}?" || { rc=1; continue }
     fi
     if (( approve )); then
-      gh pr review $target --approve ${repo:+-R $repo} || { rc=1; (( skip )) && break; continue }
+      gh pr review $target --approve ${repo:+-R $repo} || { rc=1; continue }
     fi
-    gh pr merge $target --squash "${args[@]}" && merged=1 || { rc=1; (( skip )) && break }
+    gh pr merge $target --squash "${args[@]}" && merged=1 || rc=1
   done
   return $rc
 }
@@ -1573,18 +1573,16 @@ gpe() {
 }
 # gme: gpm across repos. The gpe rows with tab multi-select, then one `gpm -R
 # repo` per picked repo, so its confirms, auto-merge and BEHIND updates apply.
-# -R keeps gh out of the local checkouts. As in gpm, -y/--yes/--confirm/--auto
-# stops at the first failure, here across repos too. PRs are only picked, never
-# named: a bare number means nothing across repos.
+# -R keeps gh out of the local checkouts. As in gpm, a failed PR does not stop
+# the rest, here across repos too. PRs are only picked, never named: a bare
+# number means nothing across repos.
 #: gme [--approve] [-y|--confirm] [--no-auto] [--no-update] [merge flags] -- across repos (below the cwd, else ~/projects): pick open PRs (tab for several), squash-merge them as gpm does
 unalias gme 2>/dev/null
 gme() {
-  local a rows picks line repo skip=0 value=0 rc=0
+  local a rows picks line repo value=0 rc=0
   local -a f repos
   local -A prs
   for a in "$@"; do
-    # before the value skip: gpm takes these as flags wherever they sit
-    [[ $a == (-y|--yes|--confirm|--auto) ]] && skip=1
     if (( value )); then value=0; continue; fi
     case $a in
       -A|--author-email|-b|--body|-F|--body-file|--match-head-commit|-t|--subject) value=1 ;;
@@ -1604,7 +1602,7 @@ gme() {
   done
   for repo in $repos; do
     print -ru2 -- $repo
-    gpm -R $repo ${=prs[$repo]} "$@" || { rc=1; (( skip )) && break }
+    gpm -R $repo ${=prs[$repo]} "$@" || rc=1
   done
   return $rc
 }

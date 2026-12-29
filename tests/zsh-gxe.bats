@@ -382,20 +382,15 @@ GME='functions[gme]=${functions[gme]/-t 1/-n 1}
   grep -Fq -- '--multi' "$FZFLOG"
 }
 
-@test "gme carries on after a failed repo, but stops there with -y" {
+@test "gme carries on after a failed repo, with -y or --auto too" {
   export FZFLOG=$BATS_TEST_TMPDIR/fzf.log FZFIN=$BATS_TEST_TMPDIR/fzf.in LOG=$BATS_TEST_TMPDIR/gpm.log
   export FZF_PICK=$'^(me/one\t5|org/three\t9)\t' FAIL=me/one
-  run x "$GWS_ROOTS" "$FZF_STUB$GME"'gme'
-  [ "$status" -eq 1 ]
-  [ "$(wc -l <"$LOG")" -eq 2 ]
-  rm "$LOG"
-  run x "$GWS_ROOTS" "$FZF_STUB$GME"'gme -y'
-  [ "$status" -eq 1 ]
-  [ "$(cat "$LOG")" = "-R me/one 5 -y" ]
-  # gpm reads --auto as a flag even where it is another flag's value
-  rm "$LOG"
-  run x "$GWS_ROOTS" "$FZF_STUB$GME"'gme -t --auto'
-  [ "$(cat "$LOG")" = "-R me/one 5 -t --auto" ]
+  for flag in "" -y --auto; do
+    rm -f "$LOG"
+    run x "$GWS_ROOTS" "$FZF_STUB$GME"'gme '$flag
+    [ "$status" -eq 1 ]
+    [ "$(cat "$LOG")" = "-R me/one 5${flag:+ $flag}"$'\n'"-R org/three 9${flag:+ $flag}" ]
+  done
 }
 
 @test "gme merges nothing when the pick is cancelled, a PR is named or there is no terminal" {
