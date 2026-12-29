@@ -533,6 +533,26 @@ zm() {
   refute_output --partial -- "--auto"
 }
 
+@test "gpm --approve approves before merging or enabling auto-merge" {
+  AUTO=true run zm 'gpm -R o/r 7 --approve; cat "$HOME/gh-calls"'
+  [ "$status" -eq 0 ]
+  assert_output --regexp 'gh pr review 7 --approve -R o/r.*gh pr merge 7 --squash --auto -R o/r'
+  run zm 'gpm -y --approve --no-auto; cat "$HOME/gh-calls"'
+  assert_output --regexp 'gh pr review 7 --approve.*gh pr merge 7 --squash'
+  refute_output --partial "squash --approve"
+  # a declined confirm approves nothing
+  run zm 'gpm --approve --no-auto </dev/null; print rc=$?; cat "$HOME/gh-calls"'
+  assert_output --partial "Approve and squash-merge #7?"
+  assert_output --partial "rc=1"
+  refute_output --partial "pr review"
+  # a failed approval skips that PR's merge and stops an unattended run
+  run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"; [[ $* != "pr review 3 "* ]] }
+    gpm -y --approve --no-auto 3 4; print rc=$?; cat "$HOME/gh-calls"'
+  assert_output --partial "rc=1"
+  refute_output --partial "pr merge"
+  refute_output --partial "pr review 4"
+}
+
 @test "gpm --auto passes through without asking or probing" {
   run zm 'gpm --auto; cat "$HOME/gh-calls"'
   assert_output --partial "gh pr merge 7 --squash --auto"
