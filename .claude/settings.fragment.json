@@ -167,7 +167,6 @@
       "Bash(gh aw compile --strict*)",
       "Bash(gh reply-thread *)",
       "Bash(gh resolve-thread *)",
-      "Bash(gh coderabbit-review *)",
       "Bash(gh pending-deploys*)",
       "Bash(gh secret list*)",
       "Bash(gh variable list*)",
