@@ -25,7 +25,6 @@ sd = "1.1.0" # used by fdsd in .zsh_aliases
 bat = "0.27.0" # aliased to cat in .zsh_aliases
 starship = "1.26.0"
 delta = "0.22.0" # git pager (.gitconfig falls back to less without it)
-"aqua:arxanas/git-branchless" = "0.11.1" # stacked commits: git sl/smartlog/restack/submit; init per repo
 rtk = "1.2.1" # trial: compresses CLI output for agents; activate with `rtk init -g`
 shellcheck = "0.11.0"
 "npm:@anthropic-ai/sandbox-runtime" = "0.0.84" # srt: the sbx backend where bwrap is absent (macOS)
