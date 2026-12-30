@@ -80,13 +80,18 @@ The zsh config detects what is installed instead of branching on OS:
   commands for `claude`, `c` and `cq`.
 - `gcl <repo>` clones into `~/projects/<tier>/<name>` (your repos personal,
   owners in `_gcl_tiers` their tier, anyone else untrusted) and cds there.
+- `gfm`, `gfp`, `gcm`, `gpp`, `gpo` (your own PRs) and `gwc` install packages when
+  they need it: in the first-party tiers, `mise install` and the JS packages from the
+  lockfile, only when `mise.toml`, `package.json` or a lockfile changed since the
+  last time in that worktree (`_deps_sync`).
+- `rgh` and `fdh` are `rg` and `fd` with hidden files (`.github`, `.claude`), minus
+  `.git`, tool caches and (`rgh`) lockfiles.
+- `vf` is voidflow: the project's copy, else `@next` through bunx. `vf plan tokens`
+  runs behind `fnox proxy run --` by itself when the repo's `fnox.toml` has a rule.
 - Merge conflicts show ours and theirs only; `git base <file>` re-renders one
   with the merge base when you need it.
 - git pages through delta (pinned in the global mise config) when it runs, and
   falls back to less.
-- git-branchless (pinned in the global mise config): `git sl` smartlog,
-  `git restack`, `git absorb`, `git submit` for stacked agent commits. Run
-  `git branchless init` once per repo to install its aliases and hooks.
 - yazi (file manager, pinned in the global mise config): `y [dir]` runs it and cds
   to wherever you quit (`Q` quits without moving); `prefix+e` in herdr opens it in a
   popup at the focused pane's dir. Config is in `.config/yazi` (each file linked

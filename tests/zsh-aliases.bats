@@ -737,35 +737,145 @@ gid() {
     '"$1" "$BATS_TEST_DIRNAME/../.zsh_aliases"
 }
 
-@test "_gpp_install_deps picks the installer from the lockfile, else packageManager, else bun" {
-  run gid 'echo {} >package.json; : >pnpm-lock.yaml; _gpp_install_deps'
+@test "_install_js_deps picks the installer from the lockfile, else packageManager, else bun" {
+  run gid 'echo {} >package.json; : >pnpm-lock.yaml; _install_js_deps'
   assert_output --partial "pnpm install --frozen-lockfile"
-  run gid 'echo {} >package.json; : >yarn.lock; _gpp_install_deps'
+  run gid 'echo {} >package.json; : >yarn.lock; _install_js_deps'
   assert_output --partial "yarn install --frozen-lockfile"
-  run gid 'echo {} >package.json; : >npm-shrinkwrap.json; _gpp_install_deps'
+  run gid 'echo {} >package.json; : >npm-shrinkwrap.json; _install_js_deps'
   assert_output --partial "npm ci"
-  run gid 'echo {} >package.json; : >bun.lock; _gpp_install_deps'
+  run gid 'echo {} >package.json; : >bun.lock; _install_js_deps'
   assert_output --partial "bun install --frozen-lockfile"
-  run gid 'echo "{\"packageManager\":\"pnpm@9.1.0\"}" >package.json; _gpp_install_deps'
+  run gid 'echo "{\"packageManager\":\"pnpm@9.1.0\"}" >package.json; _install_js_deps'
   assert_output --partial "pnpm install"
-  run gid 'echo {} >package.json; _gpp_install_deps'
+  run gid 'echo {} >package.json; _install_js_deps'
   assert_output --partial "bun install"
-  run gid 'echo "{\"packageManager\":\"aube@1.0.0\"}" >package.json; : >pnpm-lock.yaml; _gpp_install_deps'
+  run gid 'echo "{\"packageManager\":\"aube@1.0.0\"}" >package.json; : >pnpm-lock.yaml; _install_js_deps'
   assert_output --partial "aube install --frozen-lockfile"
-  run gid 'echo {} >package.json; : >aube-lock.yaml; _gpp_install_deps'
+  run gid 'echo {} >package.json; : >aube-lock.yaml; _install_js_deps'
   assert_output --partial "aube install --frozen-lockfile"
 }
 
-@test "_gpp_install_deps skips without package.json or with node_modules, and warns (returns 0) on failure" {
-  run gid '_gpp_install_deps'
+@test "_install_js_deps runs the installer behind its prefix" {
+  run gid 'mx() { print -r -- "mx $*" }; echo {} >package.json; : >bun.lock; _install_js_deps mx exec --'
+  assert_output --partial "mx exec -- bun install --frozen-lockfile"
+}
+
+# deps <code>: like gid, in a real git repo at ~/<dir>, with mise stubbed too. The
+# stub PATH has a mise so $+commands[mise] is set; installs make node_modules
+deps() {
+  local d=$HOME/$1 bin=$BATS_TEST_TMPDIR/depbin
+  mkdir -p "$d" "$bin"
+  printf '#!/bin/sh\nexit 1\n' >"$bin/mise" && chmod +x "$bin/mise"
+  [ -d "$d/.git" ] || git init -q -b main "$d"
+  cd "$d" || return
+  PATH=$bin:$PATH zsh -fc '
+    source "$0"
+    mise() { print -r -- "mise $*"; [[ $1 != exec ]] || { shift 2; "$@" } }
+    for pm in pnpm yarn npm bun aube; do eval "$pm() { print -r -- \"$pm \$*\"; [[ -n \$NO_NM ]] || mkdir -p node_modules; return \${FAIL:-0}; }"; done
+    '"$2" "$BATS_TEST_DIRNAME/../.zsh_aliases" 2>&1
+}
+
+@test "_deps_sync installs once, then only when a lockfile or mise.toml changes" {
+  mkdir -p "$HOME/projects/personal/app/sub"
+  echo '{}' >"$HOME/projects/personal/app/package.json"
+  : >"$HOME/projects/personal/app/bun.lock"
+  : >"$HOME/projects/personal/app/mise.toml"
+  run deps projects/personal/app 'cd sub; _deps_sync'
   [ "$status" -eq 0 ]
+  assert_output --partial "mise install"
+  assert_output --partial "mise exec -- bun install --frozen-lockfile"
+  [ -d "$HOME/projects/personal/app/node_modules" ]
+  run deps projects/personal/app '_deps_sync'
   [ -z "$output" ]
-  run gid 'echo {} >package.json; mkdir node_modules; _gpp_install_deps'
+  echo x >"$HOME/projects/personal/app/bun.lock"
+  run deps projects/personal/app '_deps_sync'
+  assert_output --partial "bun install --frozen-lockfile"
+  rm -r "$HOME/projects/personal/app/node_modules"
+  run deps projects/personal/app '_deps_sync'
+  assert_output --partial "bun install --frozen-lockfile"
+}
+
+@test "_deps_sync keeps to the first-party trees, and skips repos with nothing to install" {
+  mkdir -p "$HOME/projects/untrusted/app" "$HOME/projects/personal/empty"
+  echo '{}' >"$HOME/projects/untrusted/app/package.json"
+  run deps projects/untrusted/app '_deps_sync'
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+  run deps projects/personal/empty '_deps_sync'
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+}
+
+@test "_deps_sync warns on a failed install and tries again next time" {
+  mkdir -p "$HOME/projects/personal/app"
+  echo '{}' >"$HOME/projects/personal/app/package.json"
+  FAIL=1 run deps projects/personal/app '_deps_sync'
   [ "$status" -eq 0 ]
+  assert_output --partial "install failed"
+  run deps projects/personal/app '_deps_sync'
+  assert_output --partial "bun install"
+  refute_output --partial "failed"
+}
+
+@test "_deps_sync does not repeat an install that makes no node_modules" {
+  mkdir -p "$HOME/projects/personal/app"
+  echo '{}' >"$HOME/projects/personal/app/package.json"
+  NO_NM=1 run deps projects/personal/app '_deps_sync'
+  assert_output --partial "bun install"
+  run deps projects/personal/app '_deps_sync'
   [ -z "$output" ]
-  FAIL=1 run gid 'echo {} >package.json; _gpp_install_deps'
+}
+
+@test "gfm and gfp sync packages after the merge, not after a failed one" {
+  run zsh -fc 'source "$0"; git() { print -r -- "git $*"; [[ $1 != $BAD ]] }; _deps_sync() { print synced }
+    gfm --no-edit; gfp; BAD=merge; gfm; BAD=pull; gfp; true' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  [ "$output" = "$(printf '%s\n' "git fetch --all" "git merge origin/main --no-edit" synced \
+    "git fetch --all" "git pull" synced \
+    "git fetch --all" "git merge origin/main" "git fetch --all" "git pull")" ]
+}
+
+@test "gpo syncs packages for your own PR only" {
+  GIT_TOP=$HOME/projects/untrusted/app GH_AUTHOR=me run z '_deps_sync() { print synced }; gpo 5'
+  assert_output --partial "synced"
+  GIT_TOP=$HOME/projects/untrusted/app GH_AUTHOR=stranger run z '_deps_sync() { print synced }; gpo 5'
   [ "$status" -eq 0 ]
-  assert_output --partial "dependency install failed"
+  refute_output --partial "synced"
+}
+
+# vfr <code>: run code in a scratch repo with bun, bunx and fnox stubbed to echo their args
+vfr() {
+  local d=$BATS_TEST_TMPDIR/vf
+  mkdir -p "$d/sub" "$d/.git"
+  cd "$d/sub" || return
+  zsh -fc 'source "$0"
+    for f in bun bunx fnox; do eval "$f() { print -r -- \"$f \$*\" }"; done
+    '"$1" "$BATS_TEST_DIRNAME/../.zsh_aliases"
+}
+
+@test "vf runs the project's voidflow, else @next, and proxies the token verbs" {
+  run vfr 'vf check'
+  [ "$output" = "bunx --package @taraxvoid/voidflow@next voidflow check" ]
+  printf '[[proxy.rules]]\nsecret = "X"\n' >"$BATS_TEST_TMPDIR/vf/fnox.toml"
+  run vfr 'vf plan tokens'
+  [ "$status" -eq 1 ]
+  assert_output --partial "not installed here"
+  mkdir -p "$BATS_TEST_TMPDIR/vf/node_modules/.bin"
+  : >"$BATS_TEST_TMPDIR/vf/node_modules/.bin/voidflow"
+  run vfr 'vf plan tokens; vf check tokens --recorded; vf check'
+  [ "$output" = "$(printf '%s\n' "fnox proxy run -- bun run voidflow plan tokens" \
+    "bun run voidflow check tokens --recorded" "bun run voidflow check")" ]
+  : >"$BATS_TEST_TMPDIR/vf/fnox.toml"
+  run vfr 'vf plan tokens'
+  [ "$output" = "bun run voidflow plan tokens" ]
+}
+
+@test "rgh and fdh find hidden files but not .git or lockfiles" {
+  command -v rg >/dev/null && command -v fd >/dev/null || skip "rg or fd not installed"
+  local d=$BATS_TEST_TMPDIR/hid
+  mkdir -p "$d/.github" "$d/.git" "$d/.wrangler"
+  for f in .github/ci.yml .git/x.yml .wrangler/y.yml bun.lock; do echo needle >"$d/$f"; done
+  cd "$d"
+  run zsh -fc 'source "$0"; eval "rgh -l needle ."; print fd; eval "fdh -t f . | sort"' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  [ "$output" = $'./.github/ci.yml\nfd\n.github/ci.yml\nbun.lock' ]
 }
 
 @test "_gh_pr_threads_jq lists only unresolved threads with every comment's full text" {
