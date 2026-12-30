@@ -83,3 +83,8 @@ tooldir() { zenv UV_TOOL_DIR; }
   CLAUDECODE='' ZDOTDIR=$BATS_TEST_DIRNAME/.. run zsh -c 'whence -w gh'
   refute_output --partial function
 }
+
+@test "atuin reads the linked config even when ~/.atuin/config.toml exists" {
+  run zenv ATUIN_CONFIG_DIR
+  [ "$output" = "$HOME/.config/atuin" ]
+}

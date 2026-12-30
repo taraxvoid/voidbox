@@ -103,7 +103,9 @@ The zsh config detects what is installed instead of branching on OS:
   everything, and autosuggestions prefer commands run in the current directory.
   Without atuin the arrows fall back to history-substring-search. Run
   `atuin import auto` once to bring in the old `~/.zsh_history`. Config in
-  `.config/atuin/config.toml`.
+  `.config/atuin/config.toml`; `.zshenv` sets `ATUIN_CONFIG_DIR`, since atuin
+  prefers a `~/.atuin/config.toml` when there is one. Lines of a pasted private
+  key are not saved, by atuin or zsh.
 - Generated init scripts (zoxide, fzf, starship, atuin) are cached in `~/.cache/zsh`
   and regenerated when the tool's binary changes; delete that dir to force it
   (atuin's is `atuin-noup.zsh`).
@@ -549,7 +551,7 @@ trees, and branches with commits newer than any PR head. `install.sh` links it i
 Repos live in `~/projects/<tier>/<repo>` and worktrees mirror that as
 `~/worktrees/<tier>/<repo>/<branch>`:
 
-- `personal`, `ravenflight`: first-party. mise reads their `mise.toml` without
+- `personal`, `ravenflight`, `foxlight`: first-party. mise reads their `mise.toml` without
   prompting (`trusted_config_paths` in `.config/mise-global.toml`, linked to
   `~/.config/mise/config.toml`), so `bun run dev` and friends auto-install any
   pinned tool that is missing. Nothing is trusted on `cd`; tools install when you

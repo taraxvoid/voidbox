@@ -235,6 +235,8 @@
       "Bash(gwclean *-y*)",
       "Bash(gwclean *--confirm*)",
       "Read(~/.ssh/**)",
+      "Read(~/*.pem)",
+      "Read(~/Downloads/*.pem)",
       "Read(~/.npmrc)",
       "Read(~/.netrc)",
       "Read(~/.git-credentials)",

@@ -10,8 +10,17 @@ filter_mode = "global"
 # keep the picker inline so the prompt and scrollback stay visible
 style = "compact"
 inline_height = 20
-# commands starting with a space are not saved (same as HIST_IGNORE_SPACE)
-history_filter = ["^ "]
+# Not saved: commands starting with a space (same as HIST_IGNORE_SPACE), and a
+# private key pasted at the prompt, which runs line by line when a command such as
+# `gh secret set` stops reading after the first one. The last regex is a full line
+# of its base64 (64 or more characters, nothing else). .zshrc's zshaddhistory keeps
+# the same lines out of ~/.zsh_history. atuin's own secrets_filter (on by default)
+# covers known token formats. `atuin history prune` applies this list to old entries.
+history_filter = [
+  "^ ",
+  "-----(BEGIN|END) [A-Z0-9 ]*PRIVATE KEY",
+  "^[A-Za-z0-9+/]{64,}={0,2}$",
+]
 
 # selected row: reverse the whole line instead of recoloring the command dark red
 alternate_highlight = true

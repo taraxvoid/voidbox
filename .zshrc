@@ -68,6 +68,15 @@ setopt HIST_IGNORE_ALL_DUPS
 setopt HIST_IGNORE_SPACE
 # collapse runs of blanks before saving
 setopt HIST_REDUCE_BLANKS
+# keep a pasted private key out of $HISTFILE: its BEGIN/END lines and full lines
+# of base64 (same patterns as history_filter in .config/atuin/config.toml)
+_no_key_history() {
+  emulate -L zsh
+  local key='-----(BEGIN|END) [A-Z0-9 ]*PRIVATE KEY' b64='^[A-Za-z0-9+/]{64,}={0,2}$'
+  [[ ! ( $1 =~ $key || ${1%$'\n'} =~ $b64 ) ]]
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook zshaddhistory _no_key_history
 
 # macOS only: GNU unix utils such as timeout (installed as gtimeout)
 [[ -d "$_brew/opt/coreutils/libexec/gnubin" ]] && PATH="$_brew/opt/coreutils/libexec/gnubin:$PATH"
