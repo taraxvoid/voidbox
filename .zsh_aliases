@@ -44,9 +44,52 @@ fdsd() {
 alias fdsd='noglob fdsd'
 alias sz="source ~/.zshrc"
 alias jc="just --choose"
-# voidflow's prerelease CLI through bunx. The scoped name is the one
-# ~/.bunfig.toml exempts from the release-age cooldown, so a fresh @next runs.
-alias vf="bunx --package @taraxvoid/voidflow@next voidflow"
+# rgh, fdh: rg and fd that see hidden files (.github, .claude, dotfiles) but not
+# .git or tool caches. .gitignore still applies; rgh skips lockfiles too (name one
+# with -g '*.lock' to search it).
+() {
+  local x rgs= fds=
+  for x in .git .wrangler .astro .turbo .next .venv .DS_Store; do
+    rgs+=" -g '!$x'" fds+=" --exclude $x"
+  done
+  for x in '*.lock' '*-lock.yaml' package-lock.json npm-shrinkwrap.json; do
+    rgs+=" -g '!$x'"
+  done
+  alias rgh="rg --hidden$rgs" fdh="fd --hidden$fds"
+}
+# vf <args>: voidflow. The project's own copy when it is installed, else the @next
+# prerelease through bunx (the scoped name is the one ~/.bunfig.toml exempts from
+# the release-age cooldown). The token verbs (vf plan tokens) go through fnox's
+# proxy when the repo's fnox.toml has a rule for it, so there is no prefix to type.
+unalias vf 2>/dev/null
+vf() {
+  local proxy fnox
+  local -a run
+  # --recorded reads no Cloudflare token
+  if [[ ${2:-} == tokens ]] && (( ! ${@[(Ie)--recorded]} )) && fnox=$(_find_up fnox.toml); then
+    grep -q '^\[\[proxy\.rules\]\]' "$fnox" && proxy=1
+  fi
+  if _find_up node_modules/.bin/voidflow >/dev/null; then
+    run=(bun run voidflow)
+  elif [[ -n $proxy ]]; then
+    # the proxy only lets Cloudflare and GitHub through, so bunx could not fetch it
+    print -u2 "vf: voidflow is not installed here; install the project's packages first"
+    return 1
+  else
+    run=(bunx --package @taraxvoid/voidflow@next voidflow)
+  fi
+  [[ -n $proxy ]] && run=(fnox proxy run -- $run)
+  $run "$@"
+}
+# _find_up <path>: print the nearest <path> from the cwd up to the repo's root
+_find_up() {
+  local d=$PWD
+  while :; do
+    [[ -e $d/$1 ]] && { print -r -- $d/$1; return 0 }
+    [[ -e $d/.git || $d == / ]] && return 1
+    d=${d:h}
+  done
+}
 alias vz="vim ~/.zshrc"
 alias ve="vim ~/.zshenv"
 
@@ -712,11 +755,79 @@ alias gil="gh issue list"
 #: gf -- fetch all remotes and tags
 alias gf="git fetch --all --tags"
 #: gfp -- fetch all remotes, then pull
-alias gfp="git fetch --all && git pull"
+unalias gfp gfm gfn 2>/dev/null
+gfp() { git fetch --all && git pull "$@" && _deps_sync }
 #: gfm -- fetch all remotes, merge origin/main
-alias gfm="git fetch --all && git merge origin/main"
+gfm() { git fetch --all && git merge origin/main "$@" && _deps_sync }
 #: gfn -- fetch all remotes, merge origin/next
-alias gfn="git fetch --all && git merge origin/next"
+gfn() { git fetch --all && git merge origin/next "$@" && _deps_sync }
+
+# _deps_sync: install what the repo you are in pins, if that changed since the
+# last time: `mise install` for its tools, then the JS packages from the lockfile.
+# gfp, gfm, gfn, gcm, gpo, gpp and gwc call it. First-party trees only, since both
+# steps run the repo's code. The checksum of the files that decide the install is
+# kept in the worktree's own git dir, so an unchanged repo costs a few ms and a new
+# worktree installs once. A failed install only warns, and is retried next time.
+_deps_sync() {
+  local top stamp sum old f
+  local -a files run
+  top=$(git rev-parse --show-toplevel 2>/dev/null) && _in_trusted_tree "$top" || return 0
+  for f in mise.toml .mise.toml mise.lock .config/mise.toml .tool-versions; do
+    [[ -f $top/$f ]] && files+=("$top/$f")
+  done
+  (( $#files && $+commands[mise] )) && run=(mise exec --)
+  for f in package.json aube-lock.yaml pnpm-lock.yaml yarn.lock package-lock.json npm-shrinkwrap.json bun.lock bun.lockb; do
+    [[ -f $top/$f ]] && files+=("$top/$f")
+  done
+  (( $#files )) || return 0
+  stamp=$(git rev-parse --absolute-git-dir 2>/dev/null)/deps-synced
+  sum=$(command cat -- $files | cksum)
+  [[ -r $stamp ]] && old=$(<$stamp)
+  # a stamp ending in "bare" is a package.json whose install made no node_modules
+  [[ $old == "$sum bare" ]] && return 0
+  [[ $old == $sum && ( ! -f $top/package.json || -d $top/node_modules ) ]] && return 0
+  if (
+    cd -q -- "$top" || exit 1
+    if (( $#run )); then
+      print -u2 -- "deps: mise install"
+      mise install || exit 1
+    fi
+    [[ ! -f package.json ]] || _install_js_deps $run
+  ); then
+    [[ -f $top/package.json && ! -d $top/node_modules ]] && sum+=" bare"
+    print -r -- "$sum" >| "$stamp"
+  else
+    print -u2 -- "deps: install failed, see above; hooks and scripts may fail until it works"
+  fi
+  return 0
+}
+
+# _install_js_deps [prefix...]: install the JS packages of the project in the cwd
+# from its lockfile. The prefix (mise exec --) picks the versions the repo pins.
+_install_js_deps() {
+  local pm=$(jq -r '.packageManager // "" | split("@")[0]' package.json 2>/dev/null)
+  local -a cmd
+  if [[ $pm == aube || -f aube-lock.yaml ]]; then
+    # packageManager wins over a pnpm-lock.yaml that aube also reads
+    cmd=(aube install --frozen-lockfile)
+  elif [[ -f pnpm-lock.yaml ]]; then
+    cmd=(pnpm install --frozen-lockfile)
+  elif [[ -f yarn.lock ]]; then
+    cmd=(yarn install --frozen-lockfile)
+  elif [[ -f package-lock.json || -f npm-shrinkwrap.json ]]; then
+    cmd=(npm ci)
+  elif [[ -f bun.lock || -f bun.lockb ]]; then
+    cmd=(bun install --frozen-lockfile)
+  else
+    # no lockfile: follow package.json's packageManager field, else bun
+    case $pm in
+      pnpm|yarn|npm) cmd=($pm install) ;;
+      *) cmd=(bun install) ;;
+    esac
+  fi
+  print -u2 -- "deps: $cmd"
+  "$@" $cmd
+}
 
 # Runs (gr*) take a run or job id, or none for this branch (`gp*` are the ones
 # that take a PR). The gps menu still starts from a PR, via _gh_pr_logs.
@@ -1123,36 +1234,7 @@ _gpp_branch_off() {
   git switch -q $cur || return
   git worktree add "$wt" worktree-$name || return
   print -u2 -- "gpp: moved commits from $cur to worktree-$name at $wt"
-  cd "$wt" || return
-  _gpp_install_deps
-}
-
-# gpp helper: a fresh worktree has no node_modules, so pre-push hooks (lint,
-# typecheck, tests) fail. Install JS deps from the lockfile before pushing.
-_gpp_install_deps() {
-  [[ -f package.json && ! -d node_modules ]] || return 0
-  print -u2 -- "gpp: installing dependencies in new worktree"
-  local pm=$(jq -r '.packageManager // "" | split("@")[0]' package.json 2>/dev/null)
-  if [[ $pm == aube || -f aube-lock.yaml ]]; then
-    # packageManager wins over a pnpm-lock.yaml that aube also reads
-    aube install --frozen-lockfile
-  elif [[ -f pnpm-lock.yaml ]]; then
-    pnpm install --frozen-lockfile
-  elif [[ -f yarn.lock ]]; then
-    yarn install --frozen-lockfile
-  elif [[ -f package-lock.json || -f npm-shrinkwrap.json ]]; then
-    npm ci
-  elif [[ -f bun.lock || -f bun.lockb ]]; then
-    bun install --frozen-lockfile
-  else
-    # no lockfile: follow package.json's packageManager field, else bun
-    case $pm in
-      pnpm) pnpm install ;;
-      yarn) yarn install ;;
-      npm) npm install ;;
-      *) bun install ;;
-    esac
-  fi || print -u2 -- "gpp: dependency install failed, push may fail its hook"
+  cd "$wt"
 }
 
 #: gpp [-B base] [create args] -- push this branch and open a PR (Closes #N on worktree-<N>-* branches); on main/base it first moves the commits to a new branch + worktree
@@ -1181,6 +1263,8 @@ gpp() {
     _gpp_branch_off "$base" || return
     branch=$(git branch --show-current)
   fi
+  # the pre-push hook lints, typechecks and tests, so it needs current packages
+  _deps_sync
   git push -u origin HEAD || return
   local -a own=( $(git rev-list --reverse --first-parent --no-merges origin/$base..HEAD) )
   local issue= slug= title body summary
@@ -1962,7 +2046,7 @@ nsd() { _ns reject "$@" }
 # their tier, everyone else is untrusted. <repo> is owner/name, a bare name (your
 # own, as gh does), or a GitHub URL. Bare, an fzf picker over your repos and
 # those of the orgs in _gcl_tiers. An existing clone is just cd'd to.
-typeset -gA _gcl_tiers=(ravenflight ravenflight)
+typeset -gA _gcl_tiers=(ravenflight ravenflight foxlightco foxlight)
 #: gcl [repo] [clone args] -- clone into ~/projects/<tier>/<name> by owner and cd there; bare, pick one
 unalias gcl 2>/dev/null
 gcl() {
@@ -2057,11 +2141,13 @@ _gh_pr_checkout() {
   author=${pick#*$'\t'}
   wt=$(_git_branch_wt "$branch")
   if [[ -n "$wt" ]]; then
-    _cd_branch_wt "$branch" "$wt"
-    return
+    _cd_branch_wt "$branch" "$wt" || return
+  else
+    _pr_trust_ok "$author" "$1" || return 1
+    gh pr checkout "$@" || return
   fi
-  _pr_trust_ok "$author" "$1" || return 1
-  gh pr checkout "$@"
+  # an install runs the PR's package scripts, so only for your own
+  ! _pr_author_mine "$author" || _deps_sync
 }
 
 # gpo: check out a PR (cd to its worktree if it has one). Bare, the gps picker,
@@ -2120,24 +2206,33 @@ ai() {
   [[ -n $pick ]] && herdr agent focus "$pick" >/dev/null
 }
 
-# _pr_trust_ok <author> <pr>: personal and ravenflight are trusted by path, so a
-# PR checked out there runs with that trust: mise reads its mise.toml (env, hooks,
-# tasks) on cd and lefthook runs its lefthook.yml on commit. Someone else's PR
-# asks first, default no; review those under ~/projects/untrusted instead.
-_pr_trust_ok() {
-  local top me
-  top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
-  case $top in
-    "$HOME"/projects/(personal|ravenflight)/* | "$HOME"/worktrees/(personal|ravenflight)/*) ;;
-    *) return 0 ;;
-  esac
+# _in_trusted_tree <dir>: 0 inside the first-party trees, the same ones as
+# trusted_config_paths in .config/mise-global.toml.
+_in_trusted_tree() {
+  [[ $1/ == $HOME/(projects|worktrees)/(personal|ravenflight|foxlight)/?* ]]
+}
+
+# _pr_author_mine <author>: 0 for you, or for Claude's PRs, opened as your own
+# GitHub App (agent-gh.sh); gh calls it app/<name>
+_pr_author_mine() {
+  local me bot
   me=$(_gh_me 2>/dev/null)
   [[ -n $me && $1 == $me ]] && return 0
-  # Claude's PRs, opened as your own GitHub App (agent-gh.sh); gh calls it app/<name>
-  local bot
   for bot in "$HOME"/.config/agent-gh/*/bot(N); do
     [[ $1 == app/${$(<$bot)%\[bot\]} ]] && return 0
   done
+  return 1
+}
+
+# _pr_trust_ok <author> <pr>: the first-party trees are trusted by path, so a PR
+# checked out there runs with that trust: mise reads its mise.toml (env, hooks,
+# tasks) on cd and lefthook runs its lefthook.yml on commit. Someone else's PR
+# asks first, default no; review those under ~/projects/untrusted instead.
+_pr_trust_ok() {
+  local top
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+  _in_trusted_tree "$top" || return 0
+  _pr_author_mine "$1" && return 0
   print -u2 "#$2 is by ${1:-an unknown author}. Checking it out in this trusted tree lets its"
   print -u2 "mise.toml and lefthook.yml run. Review it under ~/projects/untrusted instead."
   read -q -u0 "?Check it out here anyway? [y/N] " && { echo; return 0 }
@@ -2176,6 +2271,7 @@ gwc() {
   dest=$(jq -cn --arg cwd "$PWD" --arg name "$n-$slug" '{cwd: $cwd, name: $name}' | "$hook") || return 1
   cd "$dest" || return 1
   git push -q -u origin HEAD 2>/dev/null || print -u2 "gwc: push failed; gws lists the branch as orphaned until it is pushed"
+  _deps_sync
   echo "on $(git branch --show-current) in ${dest/#$HOME/~}"
 }
 
@@ -2323,8 +2419,8 @@ gcm() {
   fi
   [[ -n $def ]] || { print -u2 "gcm: cannot tell the default branch"; return 1 }
   cur=$(git branch --show-current)
-  [[ $cur == $def ]] && return 0
-  git checkout --quiet $def 2>/dev/null && { echo "checked out $def"; return 0 }
+  [[ $cur == $def ]] && { _deps_sync; return }
+  git checkout --quiet $def 2>/dev/null && { echo "checked out $def"; _deps_sync; return }
   if [[ -z $(git status --porcelain) ]]; then
     print -u2 "gcm: cannot check out $def (see git checkout $def)"; return 1
   fi
@@ -2335,6 +2431,7 @@ gcm() {
     git stash pop --quiet
     print -u2 "gcm: cannot check out $def; changes restored"; return 1
   fi
+  _deps_sync
 }
 
 # gwr: git worktree remove. With args, passes them straight through (so

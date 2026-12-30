@@ -80,6 +80,14 @@ The zsh config detects what is installed instead of branching on OS:
   commands for `claude`, `c` and `cq`.
 - `gcl <repo>` clones into `~/projects/<tier>/<name>` (your repos personal,
   owners in `_gcl_tiers` their tier, anyone else untrusted) and cds there.
+- `gfm`, `gfp`, `gcm`, `gpp`, `gpo` (your own PRs) and `gwc` install packages when
+  they need it: in the first-party tiers, `mise install` and the JS packages from the
+  lockfile, only when `mise.toml`, `package.json` or a lockfile changed since the
+  last time in that worktree (`_deps_sync`).
+- `rgh` and `fdh` are `rg` and `fd` with hidden files (`.github`, `.claude`), minus
+  `.git`, tool caches and (`rgh`) lockfiles.
+- `vf` is voidflow: the project's copy, else `@next` through bunx. `vf plan tokens`
+  runs behind `fnox proxy run --` by itself when the repo's `fnox.toml` has a rule.
 - Merge conflicts show ours and theirs only; `git base <file>` re-renders one
   with the merge base when you need it.
 - git pages through delta (pinned in the global mise config) when it runs, and
@@ -103,7 +111,9 @@ The zsh config detects what is installed instead of branching on OS:
   everything, and autosuggestions prefer commands run in the current directory.
   Without atuin the arrows fall back to history-substring-search. Run
   `atuin import auto` once to bring in the old `~/.zsh_history`. Config in
-  `.config/atuin/config.toml`.
+  `.config/atuin/config.toml`; `.zshenv` sets `ATUIN_CONFIG_DIR`, since atuin
+  prefers a `~/.atuin/config.toml` when there is one. Lines of a pasted private
+  key are not saved, by atuin or zsh.
 - Generated init scripts (zoxide, fzf, starship, atuin) are cached in `~/.cache/zsh`
   and regenerated when the tool's binary changes; delete that dir to force it
   (atuin's is `atuin-noup.zsh`).
@@ -549,7 +559,7 @@ trees, and branches with commits newer than any PR head. `install.sh` links it i
 Repos live in `~/projects/<tier>/<repo>` and worktrees mirror that as
 `~/worktrees/<tier>/<repo>/<branch>`:
 
-- `personal`, `ravenflight`: first-party. mise reads their `mise.toml` without
+- `personal`, `ravenflight`, `foxlight`: first-party. mise reads their `mise.toml` without
   prompting (`trusted_config_paths` in `.config/mise-global.toml`, linked to
   `~/.config/mise/config.toml`), so `bun run dev` and friends auto-install any
   pinned tool that is missing. Nothing is trusted on `cd`; tools install when you

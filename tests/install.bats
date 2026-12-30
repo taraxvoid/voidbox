@@ -80,3 +80,19 @@ setup() {
   [ "$(cat "$HOME/.config/dashlane/infra.env")" = 'MINE=1' ]
   [ "$(readlink "$HOME/.config/dashlane/ghcr.env")" = "$HOME/.dotfiles/.config/dashlane/ghcr.env" ]
 }
+
+@test "the first-party tiers agree in mise, the post-checkout hook, install.sh and the PR check" {
+  root=$BATS_TEST_DIRNAME/..
+  tiers=$(sed -n 's|^  "~/projects/\(.*\)",$|\1|p' "$root/.config/mise-global.toml")
+  [ -n "$tiers" ]
+  [ "$tiers" = "$(sed -n 's|^  "~/worktrees/\(.*\)",$|\1|p' "$root/.config/mise-global.toml")" ]
+  for t in $tiers; do
+    for d in projects worktrees; do
+      grep -qF "\"\$HOME\"/$d/$t/*" "$root/.config/git/template/hooks/post-checkout" || { echo "post-checkout lacks $d/$t"; return 1; }
+    done
+  done
+  joined=$(echo $tiers | tr ' ' ',')
+  grep -qF "\"\$HOME\"/projects/{$joined}/*/" "$root/install.sh"
+  grep -qF "\"\$HOME\"/projects/{$joined,untrusted} \"\$HOME\"/worktrees/{$joined,untrusted}" "$root/install.sh"
+  grep -qF "(projects|worktrees)/($(echo $tiers | tr ' ' '|'))/" "$root/.zsh_aliases"
+}

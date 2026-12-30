@@ -13,8 +13,8 @@
 [ "${3:-1}" = 1 ] || exit 0
 root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 case $root in
-  "$HOME"/projects/personal/* | "$HOME"/projects/ravenflight/* | \
-  "$HOME"/worktrees/personal/* | "$HOME"/worktrees/ravenflight/*) ;;
+  "$HOME"/projects/personal/* | "$HOME"/projects/ravenflight/* | "$HOME"/projects/foxlight/* | \
+  "$HOME"/worktrees/personal/* | "$HOME"/worktrees/ravenflight/* | "$HOME"/worktrees/foxlight/*) ;;
   *) exit 0 ;;
 esac
 [ -f "$root/lefthook.yml" ] || [ -f "$root/lefthook.yaml" ] || [ -f "$root/.lefthook.yml" ] || exit 0

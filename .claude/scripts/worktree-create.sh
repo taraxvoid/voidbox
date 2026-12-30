@@ -2,7 +2,7 @@
 # Claude Code WorktreeCreate hook. Reads {"cwd","name",...} JSON on stdin,
 # creates ~/worktrees/<tier>/<repo>/<name> on branch worktree-<name> and prints
 # its absolute path (and nothing else) on stdout. <tier> is the repo's dir
-# under ~/projects (personal, ravenflight, untrusted). Idempotent.
+# under ~/projects (personal, ravenflight, foxlight, untrusted). Idempotent.
 set -euo pipefail
 # shellcheck disable=SC1091 # git-trust-lib.sh, next to the real script
 . "$(dirname "$(readlink -f "$0")")/git-trust-lib.sh"
