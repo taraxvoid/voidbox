@@ -2,7 +2,7 @@
 # agent-doctor: say loudly when the agent setup is quietly broken.
 #
 # Silent when everything is fine. Otherwise prints one line per problem, which
-# a SessionStart hook puts in front of Claude (and so in front of Tara).
+# a SessionStart hook puts in front of Claude (and so in front of you).
 #
 #   agent-doctor.sh            links + hooks + chore health
 #   agent-doctor.sh --links    links + hooks only (install.sh uses this; no network)
@@ -11,13 +11,14 @@
 # - $HOME/.dotfiles resolves, and not into $HOME/worktrees (a cleaned worktree would
 #   take every linked hook with it)
 # - $HOME/.claude/CLAUDE.md resolves to a file
-# - $HOME/.claude/agents resolves to a directory with at least one persona
+# - $HOME/.claude/agents resolves to a directory with at least one persona, on a
+#   machine that uses them (it exists, or rookery is checked out)
 # - every symlink in $HOME/.claude/scripts resolves
 # - every hook command in $HOME/.claude/settings.json that names a path exists
 # - Claude Code (the running binary, else `claude` on PATH) is at least
 #   AGENT_DOCTOR_MIN_CLAUDE; nothing is said when the version can't be read
-# - no open gh-aw failure issues ("[aw] ...") in AGENT_DOCTOR_REPOS
-#   (default taraxvoid/voidlife), cached for 6 hours
+# - no open gh-aw failure issues ("[aw] ...") in AGENT_DOCTOR_REPOS (default: every
+#   voidbox.choreRepo in ~/.gitconfig.local, else none), cached for 6 hours
 set -uo pipefail
 # shellcheck disable=SC2088 # "$HOME/..." in messages is display text, meant literally
 
@@ -35,7 +36,8 @@ fi
   warn "$HOME/.claude/CLAUDE.md missing: global preferences are not loading. Fix: ln -s $HOME/.dotfiles/.claude/CLAUDE.md $HOME/.claude/CLAUDE.md"
 
 if [ ! -d "$HOME/.claude/agents" ]; then
-  warn "$HOME/.claude/agents missing: rookery personas are not available. Fix: ln -s $HOME/projects/personal/rookery/agents $HOME/.claude/agents"
+  [ ! -L "$HOME/.claude/agents" ] && [ ! -d "$HOME/projects/personal/rookery" ] ||
+    warn "$HOME/.claude/agents missing: rookery personas are not available. Fix: ln -s $HOME/projects/personal/rookery/agents $HOME/.claude/agents"
 elif ! compgen -G "$HOME/.claude/agents/*.md" >/dev/null; then
   warn "$HOME/.claude/agents has no personas ($(readlink "$HOME/.claude/agents" 2>/dev/null))"
 fi
@@ -80,7 +82,7 @@ if [ "${1:-}" != "--links" ] && command -v gh >/dev/null; then
   mkdir -p "$(dirname "$cache")"
   if [ ! -f "$cache" ] || [ -n "$(find "$cache" -mmin +360 2>/dev/null)" ]; then
     : >"$cache.tmp"
-    for repo in ${AGENT_DOCTOR_REPOS:-taraxvoid/voidlife}; do
+    for repo in ${AGENT_DOCTOR_REPOS:-$(git config --file "$HOME/.gitconfig.local" --get-all voidbox.choreRepo 2>/dev/null)}; do
       gh issue list -R "$repo" --state open --label agentic-workflows \
         --search '"[aw]" in:title' --json number,title \
         --jq ".[] | select(.title | test(\"Detection Runs\") | not) | \"$repo#\(.number) \(.title)\"" \
@@ -94,7 +96,7 @@ if [ "${1:-}" != "--links" ] && command -v gh >/dev/null; then
 fi
 
 if [ ${#problems[@]} -gt 0 ]; then
-  echo "agent-doctor found ${#problems[@]} problem(s) with the agent setup. Tell Tara before starting work:"
+  echo "agent-doctor found ${#problems[@]} problem(s) with the agent setup. Tell the operator before starting work:"
   printf -- '- %s\n' "${problems[@]}"
   [ "${1:-}" = "--links" ] && exit 1
 fi

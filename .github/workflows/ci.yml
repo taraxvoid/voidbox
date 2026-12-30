@@ -85,3 +85,28 @@ jobs:
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }} # avoid GitHub API rate limits
 
+  # The same on Ubuntu VMs, where AppArmor gets in the way of Claude Code's sandbox
+  # (differently in each release), plus a check that the sandbox works afterwards.
+  install-ubuntu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restrict user namespaces, as a stock Ubuntu does
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+
+      - name: install.sh smoke test
+        run: |
+          export MISE_TRUSTED_CONFIG_PATHS="$GITHUB_WORKSPACE"
+          scripts/smoke-install.sh
+        env:
+          SMOKE_SANDBOX: 1
+          MISE_GITHUB_TOKEN: ${{ github.token }} # avoid GitHub API rate limits
+

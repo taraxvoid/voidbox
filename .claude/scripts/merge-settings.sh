@@ -42,8 +42,14 @@ home=$(cd "$HOME" && pwd -P)
 # shellcheck disable=SC2088 # a literal ~, for settings.json
 case $dot in "$home"/*) dot="~/${dot#"$home"/}" ;; esac
 
-new=$(jq --slurpfile f "$frag" --arg dot "$dot" '
-  ($f[0] | walk(if type == "string" then gsub("\\{\\{dotfiles\\}\\}"; $dot) else . end)) as $frag
+# {{owners}} is whose GitHub repos count as the operator's own: every voidbox.owner in
+# ~/.gitconfig.local (git config --file ~/.gitconfig.local --add voidbox.owner <login>)
+owners=$({ git config --file "$HOME/.gitconfig.local" --get-all voidbox.owner 2>/dev/null || true; } |
+  awk 'NF { s = s (s == "" ? "" : " or ") $0 } END { print s }')
+[ -n "$owners" ] || owners="the GitHub account gh is logged in as"
+
+new=$(jq --slurpfile f "$frag" --arg dot "$dot" --arg owners "$owners" '
+  ($f[0] | walk(if type == "string" then gsub("\\{\\{dotfiles\\}\\}"; $dot) | gsub("\\{\\{owners\\}\\}"; $owners) else . end)) as $frag
   | (if $frag.statusLine then .statusLine = $frag.statusLine else . end)
   | (if $frag.sandbox then
       def merge($have; $add; f): (($have // []) + [$add[]? | select(. as $x | ($have // []) | all(f != ($x | f)))]);

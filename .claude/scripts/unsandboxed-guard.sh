@@ -310,7 +310,7 @@ check_gh() {
       return 0
       ;;
     "auth "* | "alias "* | "config "* | "extension "* | "ext "* | "co "* | "pr checkout" | "repo clone" | "repo fork" | "codespace "* | "cs "*)
-      block "\`gh $sub $act\` handles the token, installs code or checks code out unsandboxed. Use git fetch and a sandboxed checkout, or hand the command to Tara" ;;
+      block "\`gh $sub $act\` handles the token, installs code or checks code out unsandboxed. Use git fetch and a sandboxed checkout, or hand the command to the operator" ;;
     *) ask "\`gh $sub $act\` is not on the list of known gh commands" ;;
   esac
   for ((i = 2; i < ${#T[@]}; i++)); do
@@ -364,7 +364,7 @@ case ${T[0]} in
   depot) check_depot ;;
   gws | gwclean)
     for w in "${T[@]}"; do
-      case $w in --yes | --confirm | -y | __*) block "\`${T[0]} $w\` removes worktrees or pushes branches, which is Tara's to run" ;; esac
+      case $w in --yes | --confirm | -y | __*) block "\`${T[0]} $w\` removes worktrees or pushes branches, which is the operator's to run" ;; esac
     done
     ;;
   *) exit 0 ;;

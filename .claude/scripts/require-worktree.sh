@@ -66,6 +66,6 @@ half=$((${#dirs} / 2))
 cat >&2 <<MSG
 Blocked: $target is in a repo's main checkout. Call EnterWorktree (short
 kebab-case name) first, make changes there, and commit freely on the worktree
-branch. Set CLAUDE_ALLOW_MAIN_EDITS=1 only if Tara explicitly asks for edits in place.
+branch. Set CLAUDE_ALLOW_MAIN_EDITS=1 only if the operator explicitly asks for edits in place.
 MSG
 exit 2

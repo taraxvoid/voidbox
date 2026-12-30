@@ -124,11 +124,33 @@ else
 fi
 [ "$DOTFILES" = "$HERE" ] || say "using the main checkout; pass --from-here to use $HERE"
 
+# a real ~/.gitconfig is about to be moved aside: keep its identity (used below)
+old_name='' old_email=''
+if [ -f "$HOME/.gitconfig" ] && [ ! -L "$HOME/.gitconfig" ]; then
+  old_name=$(git config --file "$HOME/.gitconfig" --includes user.name || true)
+  old_email=$(git config --file "$HOME/.gitconfig" --includes user.email || true)
+fi
 for f in .zshrc .zshenv .zsh_aliases .zsh_plugins.txt .bunfig.toml .gitconfig .config/git/ignore .config/git/attributes .config/starship.toml .config/gh/config.yml .config/herdr/config.toml .config/ghostty/config \
   .config/yazi/yazi.toml .config/yazi/keymap.toml .config/yazi/init.lua .config/yazi/package.toml .config/devin/config.json .config/atuin/config.toml \
   .zsh/completions/_claude; do
   link "$f"
 done
+# Who commits: the tracked .gitconfig names nobody, ~/.gitconfig.local does.
+git_identity() { # git_identity <name|email> <value from the old ~/.gitconfig>
+  local f=$HOME/.gitconfig.local val=$2
+  [ -z "$(git config --file "$f" --includes "user.$1" 2>/dev/null || true)" ] || return 0
+  if [ -z "$val" ] && [ "$YES$NO" = 00 ] && [ -t 0 ]; then
+    read -r -p "git user.$1 for your commits (empty to skip): " val || true
+  fi
+  if [ -n "$val" ]; then
+    git config --file "$f" "user.$1" "$val"
+    say "user.$1 = $val in $f"
+  else
+    say "no user.$1: git won't commit until you run: git config --file ~/.gitconfig.local user.$1 <$1>"
+  fi
+}
+git_identity name "$old_name"
+git_identity email "$old_email"
 # ssh refuses a config that others can write; ~/.ssh itself must be private.
 # Other accounts and private hosts go in the untracked ~/.ssh/config.local.
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
@@ -171,10 +193,11 @@ fi
 # Runs before anything below fetches from vendors: the bun installer needs unzip,
 # the eza repo needs curl and gpg, the Nerd Font needs xz. A fresh Debian/Crostini
 # can lack any of these. bsdextrautils is for column (gws), file for yazi's mime
-# detection; libatomic1 because mise's node builds link it.
+# detection; libatomic1 because mise's node builds link it; bubblewrap and socat are
+# what sbx, srt and Claude Code's sandbox run on.
 if [ "$OS" = Linux ] && command -v apt-get >/dev/null; then
   need=()
-  for p in bsdextrautils ca-certificates curl file git gpg libatomic1 unzip xz-utils; do
+  for p in bsdextrautils bubblewrap ca-certificates curl file git gpg libatomic1 socat unzip xz-utils; do
     dpkg -s "$p" >/dev/null 2>&1 || need+=("$p")
   done
   if [ ${#need[@]} -gt 0 ]; then
@@ -331,6 +354,54 @@ if [ "$OS" = Linux ] && systemctl --user show-environment >/dev/null 2>&1; then
   systemctl --user enable --now git-autofetch.timer >/dev/null 2>&1 || say "could not enable git-autofetch.timer"
 fi
 
+# --- can Claude Code's sandbox start here (Linux) ----------------------------
+# It runs commands in a user namespace inside bubblewrap's own, so a bare bwrap test
+# is not enough. Ubuntu stops that through AppArmor: 24.04 for any program without a
+# profile that allows it, 26.04 with a bwrap profile of its own (bwrap-userns-restrict)
+# that takes capabilities from whatever bwrap starts. The fix is the profile from
+# https://code.claude.com/docs/en/sandboxing in place of Ubuntu's. It loosens that
+# hardening for anything run through bwrap, hence the question.
+sandbox_ok() {
+  bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user --unshare-pid --unshare-net \
+    unshare --user --map-root-user --mount true >/dev/null 2>&1
+}
+allow_bwrap_userns() {
+  local d=/etc/apparmor.d
+  if [ -e "$d/bwrap-userns-restrict" ] && [ ! -e "$d/disable/bwrap-userns-restrict" ]; then
+    # unload first: the parser skips a file that is linked in disable/
+    sudo apparmor_parser -R "$d/bwrap-userns-restrict" 2>/dev/null || true
+    sudo mkdir -p "$d/disable"
+    sudo ln -s "$d/bwrap-userns-restrict" "$d/disable/bwrap-userns-restrict"
+  fi
+  if [ ! -e "$d/bwrap" ]; then
+    sudo tee "$d/bwrap" >/dev/null <<'PROFILE'
+# managed-by: dotfiles (install.sh)
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+PROFILE
+  fi
+  sudo apparmor_parser -r "$d/bwrap"
+}
+check_sandbox() {
+  if [ "$OS" != Linux ] || sandbox_ok; then return 0; fi
+  if command -v apparmor_parser >/dev/null &&
+    { [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] ||
+      [ -e /etc/apparmor.d/bwrap-userns-restrict ]; } &&
+    ask "AppArmor stops Claude Code's sandbox from starting. Allow user namespaces for bubblewrap, and so for anything run through it?"; then
+    allow_bwrap_userns || true
+    if sandbox_ok; then
+      say "AppArmor now lets bubblewrap use user namespaces (/etc/apparmor.d/bwrap)"
+      return 0
+    fi
+  fi
+  echo "warning: bubblewrap can't nest user namespaces here, so Claude Code won't start with these settings (sandbox.failIfUnavailable). See Setup in README.md" >&2
+}
+
 # --- Claude files (opt-in) --------------------------------------------------
 # link() backs up whatever is already at the destination. Scripts are linked one
 # by one so other scripts in ~/.claude/scripts (e.g. hooks) are left alone.
@@ -338,8 +409,11 @@ fi
 # gws hooks) is merged into it, with a backup first. herdr's own Claude integration
 # is installed after that when herdr is present.
 if ask "Link Claude files (.claude/CLAUDE.md, .claude/scripts/*) and merge .claude/settings.fragment.json into ~/.claude/settings.json?"; then
+  check_sandbox
   link .claude/CLAUDE.md
   for f in .claude/scripts/*.sh; do link "$f"; done
+  [ -e "$HOME/.claude/rules/identity.md" ] ||
+    say "tell Claude who you are (name, pronouns) in ~/.claude/rules/identity.md"
   # not say "$(...)": set -e ignores a failure inside an argument
   merged=$("$DOTFILES/.claude/scripts/merge-settings.sh" "$DOTFILES/.claude/settings.fragment.json" "$HOME/.claude/settings.json")
   say "$merged"
@@ -347,6 +421,7 @@ if ask "Link Claude files (.claude/CLAUDE.md, .claude/scripts/*) and merge .clau
   # CLAUDE_CONFIG_DIR pinned so herdr targets the same ~/.claude this step merged into
   herdr_out=$(CLAUDE_CONFIG_DIR="$HOME/.claude" "$DOTFILES/.claude/scripts/herdr-claude-integration.sh")
   say "$herdr_out"
+  command -v claude >/dev/null || say "claude not found: get Claude Code from https://claude.com/claude-code"
   # macOS: start the daemon Claude's agent-browser calls drive at login. Copied,
   # not linked; a changed plist is unloaded first, and an unloaded job (changed,
   # new, or a bootstrap that failed last run) is loaded. bootout leaves a running
