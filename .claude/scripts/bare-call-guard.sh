@@ -10,8 +10,8 @@
 #
 # So this blocks (exit 2) a call that uses an excluded command in a shape that
 # misses the exclusion, and says how to reshape it. Quoted text is ignored, so a
-# `--title "a | b"` doesn't count as a pipe. Calls without an excluded command,
-# and bare ones, pass silently.
+# `--title "a | b"` doesn't count as a pipe, nor '`code`' as a substitution. Calls
+# without an excluded command, and bare ones, pass silently.
 # Escape hatch: CLAUDE_ALLOW_ANY_CALL_SHAPE=1. Override, for tests: CLAUDE_SETTINGS.
 set -uo pipefail
 [ "${CLAUDE_ALLOW_ANY_CALL_SHAPE:-}" = 1 ] && exit 0
@@ -32,13 +32,20 @@ eval "$(jq -r --slurpfile s "$settings" '
 [[ $cmd =~ (^|[^[:alnum:]_.-])($alt)([^[:alnum:]_.-]|$) ]] || exit 0
 
 Q=__Q__
-# Quoted strings become $Q and escaped characters `_`, so the separators and
-# redirects left are the shell's own; a backslash-newline is a space. A
-# double-quoted string still runs its $(...) and backticks, so their contents
-# stay, as (...) after the $Q. Backticks outside quotes become parens too.
+# Quoted strings become $Q and escaped characters `_`, so the separators,
+# redirects and substitutions left are the shell's own; a backslash-newline is a
+# space. A double-quoted string still runs its unescaped $(...) and backticks, so
+# their contents stay, as $(...) after the $Q ("$(" alone when they nest). Backticks
+# outside quotes become $( too. So any "$(" left in $bare is live, while a literal
+# one (single quotes, or \` in a markdown --body) is gone.
 # (perl: a bash loop over characters takes seconds on a long --body.)
 # shellcheck disable=SC2016 # perl code, not shell
-bare=$(perl -0777 -pe 's{\x27[^\x27]*\x27|"(?:[^"\\]|\\.)*"|\\\n|\\.}{ my $m = $&; $m =~ /^\x27/ ? "__Q__" : $m =~ /^"/ ? "__Q__" . join("", map { "($_)" } grep { defined } ($m =~ /\$\(([^()]*)\)|`([^`]*)`/g)) : $m eq "\\\n" ? " " : "_" }gse; tr/`/(/' <<<"$cmd")
+bare=$(perl -0777 -pe '
+  sub dq { my $s = shift; $s =~ s/\\./_/gs;
+    my @in = grep { defined } $s =~ /\$\(([^()]*)\)|`([^`]*)`/g;
+    "__Q__" . (@in ? join("", map { "\$($_)" } @in) : $s =~ /\$\(|`/ ? "\$(" : "") }
+  s{\$\x27(?:[^\x27\\]|\\.)*\x27|\x27[^\x27]*\x27|"(?:[^"\\]|\\.)*"|\\\n|\\.}{ my $m = $&; $m =~ /^\$?\x27/ ? "__Q__" : $m =~ /^"/ ? dq($m) : $m eq "\\\n" ? " " : "_" }gse;
+  s/`/\$(/g' <<<"$cmd")
 # fd duplications (2>&1, >&2) write no file; drop them before `&` splits segments
 bare=$(sed -E 's/[0-9]*>&([0-9]+|-)//g' <<<"$bare")
 
@@ -98,8 +105,8 @@ for s in ${segs[@]+"${segs[@]}"}; do
   [ -n "$wrap" ] && reasons+=("it runs through \`$wrap\`. Call it directly")
   [ -n "$gitopts" ] && reasons+=("git global options (${gitopts# }) come before the subcommand. Drop them: run \`cd <repo>\` as its own call first (the shell's directory carries over), then plain \`$norm\`")
   [[ $s == *[\<\>]* ]] && reasons+=("it has a redirect or heredoc. Drop it; pass text with --body-file or --input from a file written beforehand")
-  # shellcheck disable=SC2016 # a literal $( and backtick are what we look for
-  [[ $cmd == *'$('*|| $cmd == *'`'* ]] && reasons+=("it uses \$(...) or backticks. Write the value to a file first and pass the file (--body-file, -F field=@file), or put the literal value in")
+  # shellcheck disable=SC2016 # a literal $( is what we look for
+  [[ $bare == *'$('* ]] && reasons+=("it uses \$(...) or backticks. Write the value to a file first and pass the file (--body-file, -F field=@file), or put the literal value in")
 
   [ ${#reasons[@]} -gt 0 ] || continue
   shown=$norm

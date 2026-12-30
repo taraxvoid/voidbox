@@ -91,6 +91,25 @@ blocks() {
   blocks 'gh pr view `cat n`' "backticks"
 }
 
+@test "allows literal backticks and substitutions in quotes and escapes" {
+  allows 'gh pr create --title "t" --body "Fixes \`gpp\` when | and \$(x) show up"' \
+    "gh pr create --body 'Runs \`mise install\` and \$(date)'" \
+    'gh pr comment 1 --body $'"'"'it\'"'"'s `code`'"'" \
+    'gh issue create --title \`gpp\`' \
+    $'gh pr create --body "## What\n\n- \\`a\\` && \\`b\\`\n"'
+}
+
+@test "blocks live substitution next to literal backticks" {
+  blocks 'gh pr create --body "\`a\` and `cat n`"' "backticks"
+  blocks 'gh pr create --body "\`a\` and $(cat f)"' "backticks"
+  blocks 'gh pr create --body "$(cat $(ls))"' "backticks"
+  blocks 'gh pr create --body "$(cat "f")"' "backticks"
+  blocks 'gh pr create --body "$((1 + 2))"' "backticks"
+  blocks "gh pr create --body 'lit \`a\`' --title \`cat n\`" "backticks"
+  # an escaped backslash leaves the backtick after it live
+  blocks 'gh pr create --body "\\`cat n\\`"' "backticks"
+}
+
 @test "names the misleading error and hides quoted text in the example" {
   blocks 'gh pr create --title "x" | cat' "not a sandbox limit"
   assert_output --partial '`gh pr ...`'
