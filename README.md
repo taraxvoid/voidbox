@@ -30,13 +30,59 @@ current worktree instead (`cleanup-worktrees.sh` won't remove that one); a run
 without the flag switches back. Existing real files are moved to
 `<name>.pre-dotfiles` first.
 
+### Whose machine it is
+
+Nothing tracked says who you are. These untracked files do:
+
+- `~/.gitconfig.local`: your git name and email. `install.sh` copies them from the
+  `~/.gitconfig` it replaces, or asks; without them git refuses to commit. Two optional
+  settings go here too: `voidbox.owner`, a GitHub account or org whose repos Claude's
+  auto mode treats as yours (default: the account `gh` is logged in as), and
+  `voidbox.choreRepo`, a repo whose failing gh-aw chores `agent-doctor.sh` reports.
+  Both can repeat; re-run `install.sh` after changing an owner.
+
+  ```sh
+  git config --file ~/.gitconfig.local --add voidbox.owner <login>
+  ```
+
+- `~/.ssh/config.local`: ssh offers its default keys to GitHub. To pin another:
+
+  ```
+  Host github.com
+      IdentityFile ~/.ssh/<key>
+      IdentitiesOnly yes
+  ```
+
+- `~/.claude/rules/identity.md`: what Claude should call you, your pronouns, anything else
+  that is yours alone. `.claude/CLAUDE.md` holds working preferences (it has Claude push
+  and open PRs without asking, for one): read it before saying yes to the Claude step.
+
+### Claude's sandbox on Ubuntu
+
+Claude Code runs commands in a user namespace nested in bubblewrap's, which Ubuntu
+24.04 and later block through AppArmor. The Claude step of `install.sh` tests for that and
+offers the fix: the `/etc/apparmor.d/bwrap` profile from
+[Claude Code's docs](https://code.claude.com/docs/en/sandboxing), and on releases that
+ship their own `bwrap-userns-restrict` profile (26.04), a link in
+`/etc/apparmor.d/disable` that turns that one off. The cost: any program can then get a
+user namespace with capabilities by going through `bwrap`, which Ubuntu's hardening
+prevents. Say no and Claude Code won't start with these settings. To undo it:
+
+```sh
+sudo apparmor_parser -R /etc/apparmor.d/bwrap
+sudo rm -f /etc/apparmor.d/bwrap /etc/apparmor.d/disable/bwrap-userns-restrict
+sudo systemctl reload apparmor
+```
+
+### What gets installed
+
 The zsh config detects what is installed instead of branching on OS:
 
 - macOS: git, OpenSSH, coreutils, mergiraf, antidote, the Nerd Font cask and the two
   zsh plugins come from brew (install Homebrew first, with its `brew shellenv` line
   in `~/.zprofile`, which is not tracked; `install.sh` warns when it is missing).
-- Linux: `install.sh` apt-installs `zsh-autosuggestions` and
-  `zsh-syntax-highlighting`, and clones antidote at a pinned commit
+- Linux: `install.sh` apt-installs `zsh-autosuggestions`,
+  `zsh-syntax-highlighting`, `bubblewrap` and `socat`, and clones antidote at a pinned commit
   into `~/.zsh/`. JetBrainsMono Nerd Font (into `~/.local/share/fonts`) is
   downloaded at a pinned version with a checksum. Bump that pin in `install.sh` on purpose.
 - Both: CLI tools (neovim, fzf, rg, fd, sd, bat, zoxide, just, yq, starship) are pinned in
@@ -123,8 +169,8 @@ credential allowlists, plus `~/.claude/plans` so plans can be written
 sandboxed) into `~/.claude/settings.json`, backing it up first; the
 rest of that file stays machine-specific. It also turns off
 the sandbox's "retry unsandboxed" escape hatch, and Claude Code won't start where
-the sandbox can't run (`sandbox.failIfUnavailable`; on Linux that means installing
-`bubblewrap` and `socat`).
+the sandbox can't run (`sandbox.failIfUnavailable`; see
+[Claude's sandbox on Ubuntu](#claudes-sandbox-on-ubuntu)).
 
 `.config/devin/config.json` (Devin CLI/Desktop permissions, fetch allows and
 the `--sandbox` domain/exclusion lists) is linked whole. Approval grants made
@@ -160,9 +206,10 @@ and loaded by `tests/assert.bash` (bump them by hand; Renovate cannot see them).
 `! cmd` never fails a test in any bash.
 `.github/workflows/ci.yml` runs the same tools (installed from `mise.toml` by
 `jdx/mise-action`) plus a full-history gitleaks scan and the bats tests. Its
-install job runs `scripts/smoke-install.sh` in a clean Debian container:
-`install.sh -y` twice (the second run must change nothing), then an
-interactive zsh that must start without errors. 
+install jobs run `scripts/smoke-install.sh` in a clean Debian container and on Ubuntu
+24.04 and 26.04 VMs: `install.sh -y` twice (the second run must change nothing), then an
+interactive zsh that must start without errors. The Ubuntu ones also run commands through
+`srt` to check that Claude's sandbox starts and holds.
 
 Renovate (`renovate.json`, weekly, 3-day minimum release age) bumps the mise tools
 in `mise.toml` and the global config, the action SHAs, the mise version CI uses,

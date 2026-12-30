@@ -57,3 +57,31 @@ fake_claude() { printf '#!/bin/sh\necho "%s"\n' "$2" >"$1" && chmod +x "$1"; }
   run agent-doctor.sh --links
   [ "$status" -eq 0 ] && [ -z "$output" ]
 }
+
+@test "missing personas matter only where rookery is checked out or was linked" {
+  fake_claude "$BATS_TEST_TMPDIR/bin/claude" "2.1.400 (Claude Code)"
+  rm -r "$HOME/.claude/agents"
+  run agent-doctor.sh --links
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+  mkdir -p "$HOME/projects/personal/rookery"
+  run agent-doctor.sh --links
+  assert_output --partial "rookery personas are not available"
+  rmdir "$HOME/projects/personal/rookery"
+  ln -s "$HOME/gone" "$HOME/.claude/agents"
+  run agent-doctor.sh --links
+  assert_output --partial "rookery personas are not available"
+}
+
+@test "chore repos come from ~/.gitconfig.local, and none are asked about by default" {
+  fake_claude "$BATS_TEST_TMPDIR/bin/claude" "2.1.400 (Claude Code)"
+  export XDG_CACHE_HOME=$BATS_TEST_TMPDIR/cache
+  printf '#!/bin/sh\necho "$4#1 [aw] broken"\n' >"$BATS_TEST_TMPDIR/bin/gh" && chmod +x "$BATS_TEST_TMPDIR/bin/gh"
+  run agent-doctor.sh
+  [ -z "$output" ]
+  rm -r "$XDG_CACHE_HOME"
+  git config --file "$HOME/.gitconfig.local" --add voidbox.choreRepo me/a
+  git config --file "$HOME/.gitconfig.local" --add voidbox.choreRepo me/b
+  run agent-doctor.sh
+  assert_output --partial "agent chore failing: me/a#1 [aw] broken"
+  assert_output --partial "agent chore failing: me/b#1 [aw] broken"
+}

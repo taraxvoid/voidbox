@@ -304,7 +304,7 @@ unsandboxed-guard.sh block'
   echo '{"autoMode":{"soft_deny":["mine"],"environment":["old repo"]}}' >"$s"
   merge-settings.sh "$frag" "$s"
   [ "$(jq -c .autoMode.soft_deny "$s")" = '["mine"]' ]
-  [ "$(jq -c .autoMode.environment "$s")" = "$(jq -c .autoMode.environment "$frag")" ]
+  [ "$(jq '.autoMode.environment | length' "$s")" = "$(jq '.autoMode.environment | length' "$frag")" ]
   # without it the built-in entries would be lost
   [ "$(jq -r '.autoMode.environment[0]' "$frag")" = '$defaults' ]
 }
@@ -316,4 +316,19 @@ unsandboxed-guard.sh block'
   for r in 'Read(~/.ssh/**)' 'Read(~/.aws/**)' 'Read(~/.config/gh/hosts.yml)'; do
     [ "$(jq --arg r "$r" '.permissions.deny | index($r) != null' "$s")" = true ]
   done
+}
+
+@test "auto mode's owners come from voidbox.owner in ~/.gitconfig.local" {
+  export HOME=$BATS_TEST_TMPDIR/home
+  mkdir -p "$HOME"
+  echo '{}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  run jq -r '.autoMode.environment[]' "$s"
+  assert_output --partial "Repos owned by the GitHub account gh is logged in as are the operator's own"
+  refute_output --partial "{{"
+  git config --file "$HOME/.gitconfig.local" --add voidbox.owner sam
+  git config --file "$HOME/.gitconfig.local" --add voidbox.owner sam-org
+  merge-settings.sh "$frag" "$s"
+  run jq -r '.autoMode.environment[]' "$s"
+  assert_output --partial "Repos owned by sam or sam-org are the operator's own"
 }

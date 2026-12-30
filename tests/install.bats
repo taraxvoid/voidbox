@@ -80,3 +80,33 @@ setup() {
   [ "$(cat "$HOME/.config/dashlane/infra.env")" = 'MINE=1' ]
   [ "$(readlink "$HOME/.config/dashlane/ghcr.env")" = "$HOME/.dotfiles/.config/dashlane/ghcr.env" ]
 }
+
+# local_id <key>: what ~/.gitconfig.local says
+local_id() { git config --file "$HOME/.gitconfig.local" "$1"; }
+
+@test "the identity in a replaced ~/.gitconfig moves to ~/.gitconfig.local" {
+  printf '[user]\n\tname = Sam Doe\n\temail = sam@example.com\n' >"$HOME/.gitconfig"
+  "$repo/install.sh" --link-only >/dev/null
+  [ -L "$HOME/.gitconfig" ]
+  [ "$(local_id user.name)" = "Sam Doe" ]
+  [ "$(local_id user.email)" = sam@example.com ]
+}
+
+@test "an identity already in ~/.gitconfig.local is kept" {
+  printf '[user]\n\tname = Old\n\temail = old@example.com\n' >"$HOME/.gitconfig"
+  printf '[user]\n\tname = Mine\n\temail = mine@example.com\n' >"$HOME/.gitconfig.local"
+  "$repo/install.sh" --link-only >/dev/null
+  [ "$(local_id user.name)" = Mine ]
+  [ "$(local_id user.email)" = mine@example.com ]
+}
+
+@test "with no identity it says so, and git refuses to commit" {
+  run "$repo/install.sh" --link-only
+  [ "$status" -eq 0 ]
+  assert_output --partial "no user.email"
+  [ ! -e "$HOME/.gitconfig.local" ]
+  cp "$BATS_TEST_DIRNAME/../.gitconfig" "$BATS_TEST_TMPDIR/tracked"
+  git init -q "$BATS_TEST_TMPDIR/r"
+  GIT_CONFIG_GLOBAL=$BATS_TEST_TMPDIR/tracked run git -C "$BATS_TEST_TMPDIR/r" commit -q --allow-empty -m x
+  [ "$status" -ne 0 ]
+}

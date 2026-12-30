@@ -102,7 +102,7 @@ if [ ${#deny[@]} -gt 0 ]; then
   {
     echo "Blocked: gh api must stay read-only (${deny[0]})."
     echo "Use a dedicated gh subcommand for writes (gh pr create, gh issue comment, ...)."
-    echo "Set CLAUDE_ALLOW_GH_API_WRITES=1 only if Tara explicitly asks for a write via gh api."
+    echo "Set CLAUDE_ALLOW_GH_API_WRITES=1 only if the operator explicitly asks for a write via gh api."
   } >&2
   exit 2
 fi

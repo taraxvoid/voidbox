@@ -1,8 +1,9 @@
-# Global git config. Per-machine or private settings (signing keys, credentials,
-# work identities) go in ~/.gitconfig.local, which is not tracked.
+# Global git config. Your name and email, and per-machine or private settings
+# (signing keys, credentials, work identities) go in ~/.gitconfig.local, which is
+# not tracked; install.sh asks for the first two.
 [user]
-	name = void
-	email = 1711810+taraxvoid@users.noreply.github.com
+	# no identity set: refuse to commit instead of guessing one from the hostname
+	useConfigOnly = true
 [init]
 	defaultBranch = main
 	templateDir = ~/.config/git/template

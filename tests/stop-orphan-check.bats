@@ -45,7 +45,7 @@ hook() { jq -cn --arg cwd "$1" --argjson active "${2:-false}" '{cwd: $cwd, stop_
   [ "$(jq -r .decision <<<"$output")" = block ]
   reason=$(jq -r .reason <<<"$output")
   assert_regex "$reason" '^gws: worktree-feat: tracked.*, but 2 commit\(s\) at HEAD are on no remote\. Push them'
-  assert_regex "$reason" 'only if Tara asked'
+  assert_regex "$reason" 'only if the operator asked'
   run hook "$wt"
   [ -z "$output" ]
 }
@@ -65,8 +65,8 @@ hook() { jq -cn --arg cwd "$1" --argjson active "${2:-false}" '{cwd: $cwd, stop_
   wt=$(add_worktree "$main" worktree-feat)
   run hook "$wt"
   reason=$(jq -r .reason <<<"$output")
-  refute_regex "$reason" 'tell Tara why'
-  assert_regex "$reason" 'Leave it unpushed only if Tara asked for that'
+  refute_regex "$reason" 'tell the operator why'
+  assert_regex "$reason" 'Leave it unpushed only if the operator asked for that'
 }
 
 @test "passes when nothing is at risk (no commits off the remotes)" {

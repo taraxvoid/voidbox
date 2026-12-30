@@ -6,7 +6,7 @@
 #   - gws calls it tracked (an open PR, or a pushed issue branch): the new
 #     commits still need a push, which updates the PR. Without this, an agent
 #     commits on a PR branch and ends the turn with "I haven't pushed".
-# Staying local is only for when Tara asked for it. Fails open: any error, gws
+# Staying local is only for when the operator asked for it. Fails open: any error, gws
 # reporting unknown (gh failed), or a check slower than GWS_HOOK_TIMEOUT
 # seconds (default 8) lets the stop through.
 set -o pipefail
@@ -50,7 +50,7 @@ kill -- "-$killer" 2>/dev/null
 set +m
 line=$(cat "$out" 2>/dev/null)
 rm -f "$out"
-local_only="Leave it unpushed only if Tara asked for that, and say so."
+local_only="Leave it unpushed only if the operator asked for that, and say so."
 if [ "$rc" = 2 ]; then
   reason="gws: $line. Push it and open a PR, or link an issue (branch worktree-<N>-<slug>, renamed before its first push). $local_only"
 elif [ "$rc" = 0 ] && [[ $line == *": tracked"* ]]; then
