@@ -13,6 +13,7 @@
 - Worktrees live at `~/worktrees/<tier>/<repo>/<name>` (placed by hooks), on branch `worktree-<name>`.
 - Commit on worktrees without asking: small logical commits as work progresses, and always before finishing. Push and open PRs without asking. Never commit or push to main/master, never force-push.
 - Never remove or prune worktrees. When work is done and its PR is open, `ExitWorktree` with `keep` (and `git worktree unlock <path>` if locked). Don't touch the main checkout's branch/state to "tidy up".
+- git-branchless: where `git branchless init` has already run (never run it yourself), use `git sl`, `git restack`, `git amend`, `git move`, `git absorb`. Push with `git push` and open PRs with `gh pr create`, not `git submit`.
 
 # Sandbox
 
