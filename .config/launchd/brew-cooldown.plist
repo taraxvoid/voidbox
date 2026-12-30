@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Upgrades brew packages daily once each version is a few days old; see
+     .local/bin/brew-cooldown. install.sh asks before it copies this to
+     ~/Library/LaunchAgents and loads it. A run missed while the Mac slept happens
+     when it wakes. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.dotfiles.brew-cooldown</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>exec "$HOME/.local/bin/brew-cooldown" >>"$HOME/Library/Logs/brew-cooldown.log" 2>&amp;1</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>11</integer>
+    <key>Minute</key>
+    <integer>7</integer>
+  </dict>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>

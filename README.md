@@ -32,9 +32,14 @@ without the flag switches back. Existing real files are moved to
 
 The zsh config detects what is installed instead of branching on OS:
 
-- macOS: git, OpenSSH, coreutils, mergiraf, antidote, the Nerd Font cask and the two
-  zsh plugins come from brew (install Homebrew first, with its `brew shellenv` line
-  in `~/.zprofile`, which is not tracked; `install.sh` warns when it is missing).
+- macOS: brew packages are listed in `.homebrew/Brewfile` (install Homebrew first,
+  with its `brew shellenv` line in `~/.zprofile`, which is not tracked; `install.sh`
+  warns when it is missing). `install.sh` installs what is missing and never upgrades.
+  Add one with `brew bundle add -g <name>`; `brew bundle cleanup -g` offers to remove
+  what isn't listed. Upgrades go through `brew-cooldown` (daily, if you say yes in
+  `install.sh`): a version is installed once this machine has known about it for 3
+  days, since brew itself has no cooldown or version pins. `brew-cooldown -n` shows
+  what is waiting; `brew upgrade <name>` skips the wait.
 - Linux: `install.sh` apt-installs `zsh-autosuggestions` and
   `zsh-syntax-highlighting`, and clones antidote at a pinned commit
   into `~/.zsh/`. JetBrainsMono Nerd Font (into `~/.local/share/fonts`) is

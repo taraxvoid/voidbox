@@ -96,6 +96,26 @@ link() { # link <repo-relative path> [dest]: dest -> ~/.dotfiles/<path>
   say "linked $dest -> $src"
 }
 
+# launch_agent <name>: install .config/launchd/<name>.plist as a LaunchAgent. Copied,
+# not linked; a changed plist is unloaded first, and an unloaded job (changed, new, or
+# a bootstrap that failed last run) is loaded.
+launch_agent() {
+  local label=local.dotfiles.$1 src=$DOTFILES/.config/launchd/$1.plist
+  local plist=$HOME/Library/LaunchAgents/$label.plist
+  if ! cmp -s "$src" "$plist"; then
+    mkdir -p "$(dirname "$plist")"
+    launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null || true
+    cp "$src" "$plist"
+  fi
+  if ! launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then
+    if launchctl bootstrap "gui/$(id -u)" "$plist"; then
+      say "installed $plist"
+    else
+      say "could not load $plist"
+    fi
+  fi
+}
+
 pinned_clone() { # pinned_clone <url> <sha> <dest>
   local url=$1 sha=$2 dest=$3
   if [ -d "$dest/.git" ] && [ "$(git -C "$dest" rev-parse HEAD)" = "$sha" ]; then
@@ -154,6 +174,10 @@ link .local/bin/git-autofetch
 link .local/bin/gws
 link .local/bin/gwclean
 link .local/bin/agent-browser-daemon
+if [ "$OS" = Darwin ]; then
+  link .local/bin/brew-cooldown
+  link .homebrew/Brewfile
+fi
 mkdir -p "$HOME"/projects/{personal,ravenflight,untrusted} "$HOME"/worktrees/{personal,ravenflight,untrusted}
 
 if [ "$LINK_ONLY" = 1 ]; then
@@ -229,25 +253,20 @@ if [ "$OS" = Darwin ] && ! command -v brew >/dev/null; then
   b=${HOMEBREW_PREFIX:-/opt/homebrew}/bin/brew
   if [ -x "$b" ]; then eval "$("$b" shellenv bash)"; fi
   command -v brew >/dev/null \
-    || echo "warning: Homebrew not found; skipping git, coreutils, eza, openssh, the zsh plugins and the font. Install it from https://brew.sh and re-run" >&2
+    || echo "warning: Homebrew not found; skipping everything in .homebrew/Brewfile (git, coreutils, eza, openssh, the zsh plugins, the font, ...). Install it from https://brew.sh and re-run" >&2
 fi
 if [ "$OS" = Darwin ] && command -v brew >/dev/null; then
-  command -v mise >/dev/null || brew install --quiet mise
-  runs uv || brew install --quiet uv
-  runs bun || brew install --quiet oven-sh/bun/bun
-  command -v eza >/dev/null || brew install --quiet eza
-  # syntax-aware merge driver (.gitconfig); without it git merge-file does the merge
-  command -v mergiraf >/dev/null || brew install --quiet mergiraf
-  # Apple's ssh/ssh-keygen/ssh-agent are built without FIDO2, so -sk (YubiKey) keys
-  # need brew's OpenSSH (which pulls in libfido2)
-  brew list --formula openssh >/dev/null 2>&1 || brew install --quiet openssh
-  # git: Apple's lags behind, and its xcrun wrapper makes each call about twice as slow
-  # coreutils: GNU tools .zshrc puts on PATH, and timeout for git-autofetch
-  # the rest: zsh plugins .zshrc sources from brew's prefix (Linux gets them from
-  # apt and the pinned antidote clone below)
-  for f in git coreutils antidote zsh-autosuggestions zsh-syntax-highlighting; do
-    brew list --formula "$f" >/dev/null 2>&1 || brew install --quiet "$f"
-  done
+  # everything brew installs is listed in .homebrew/Brewfile; only add what is
+  # missing, upgrades are brew-cooldown's job
+  if ! brew bundle check -g --no-upgrade >/dev/null 2>&1; then
+    say "brew bundle (.homebrew/Brewfile)"
+    brew bundle install -g --no-upgrade --quiet || echo "warning: brew bundle failed for some entries; re-run after fixing" >&2
+  fi
+  # already set up: refresh it without asking again
+  if [ -e "$HOME/Library/LaunchAgents/local.dotfiles.brew-cooldown.plist" ] ||
+    ask "Upgrade brew packages daily, each version once it is 3 days old (brew-cooldown)?"; then
+    launch_agent brew-cooldown
+  fi
   # ~/.zprofile is not tracked here (Homebrew's installer says what to put in it);
   # without it /etc/zprofile leaves Apple's git and ssh ahead of brew's
   brew_prefix=$(brew --prefix)
@@ -347,25 +366,11 @@ if ask "Link Claude files (.claude/CLAUDE.md, .claude/scripts/*) and merge .clau
   # CLAUDE_CONFIG_DIR pinned so herdr targets the same ~/.claude this step merged into
   herdr_out=$(CLAUDE_CONFIG_DIR="$HOME/.claude" "$DOTFILES/.claude/scripts/herdr-claude-integration.sh")
   say "$herdr_out"
-  # macOS: start the daemon Claude's agent-browser calls drive at login. Copied,
-  # not linked; a changed plist is unloaded first, and an unloaded job (changed,
-  # new, or a bootstrap that failed last run) is loaded. bootout leaves a running
-  # daemon alone (the job abandons it), so the reload just reconnects to it.
+  # macOS: start the daemon Claude's agent-browser calls drive at login. bootout
+  # leaves a running daemon alone (the job abandons it), so a reload just
+  # reconnects to it.
   if [ "$OS" = Darwin ] && { [ -x "$HOME/.bun/bin/agent-browser" ] || command -v agent-browser >/dev/null; }; then
-    label=local.dotfiles.agent-browser-daemon
-    plist=$HOME/Library/LaunchAgents/$label.plist
-    if ! cmp -s "$DOTFILES/.config/launchd/agent-browser-daemon.plist" "$plist"; then
-      mkdir -p "$(dirname "$plist")"
-      launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null || true
-      cp "$DOTFILES/.config/launchd/agent-browser-daemon.plist" "$plist"
-    fi
-    if ! launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then
-      if launchctl bootstrap "gui/$(id -u)" "$plist"; then
-        say "installed $plist"
-      else
-        say "could not load $plist"
-      fi
-    fi
+    launch_agent agent-browser-daemon
   fi
 else
   say "skipping ~/.claude (pass -y to link it)"
@@ -383,12 +388,7 @@ fetch_verified() { # fetch_verified <url> <sha256> <dest>
   echo "$2  $3" | sha256sum -c --quiet - || { echo "checksum mismatch: $1" >&2; exit 1; }
 }
 
-if [ "$OS" = Darwin ]; then
-  if command -v brew >/dev/null; then
-    brew list --cask font-jetbrains-mono-nerd-font >/dev/null 2>&1 \
-      || brew install --quiet --cask font-jetbrains-mono-nerd-font
-  fi
-else
+if [ "$OS" != Darwin ]; then # on macOS it is in the Brewfile
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   fontdir=$HOME/.local/share/fonts/JetBrainsMonoNerd
