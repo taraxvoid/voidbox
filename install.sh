@@ -153,6 +153,10 @@ done
 # Other accounts and private hosts go in the untracked ~/.ssh/config.local.
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
 link .ssh/config
+if [ "$OS" = Darwin ]; then
+  link .local/bin/brew-cooldown
+  link .homebrew/Brewfile
+fi
 # dx reads these (references to Dashlane entries, not secrets). Link the dir if
 # this machine has none of its own (a link means it is already ours); otherwise
 # link only the groups it lacks, leaving its files alone.
@@ -174,10 +178,6 @@ link .local/bin/git-autofetch
 link .local/bin/gws
 link .local/bin/gwclean
 link .local/bin/agent-browser-daemon
-if [ "$OS" = Darwin ]; then
-  link .local/bin/brew-cooldown
-  link .homebrew/Brewfile
-fi
 mkdir -p "$HOME"/projects/{personal,ravenflight,untrusted} "$HOME"/worktrees/{personal,ravenflight,untrusted}
 
 if [ "$LINK_ONLY" = 1 ]; then
