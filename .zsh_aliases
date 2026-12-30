@@ -72,10 +72,10 @@ alias gdm="git diff main"
 #: gl -- git log, last 5 commits
 alias gl="git log -5"
 alias lg="lazygit"
-#: gru -- git restore --staged - unstage staged files
-alias gru="git restore --staged ."
-#: gra -- git restore . - THROW AWAY unstaged changes
-alias gra="git restore ."
+#: grt -- git restore --staged - unstage staged files
+alias grt="git restore --staged ."
+#: grtt -- git restore . - THROW AWAY unstaged changes
+alias grtt="git restore ."
 #: gbb -- git rebase
 alias gbb="git rebase"
 
