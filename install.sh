@@ -129,6 +129,12 @@ for f in .zshrc .zshenv .zsh_aliases .zsh_plugins.txt .bunfig.toml .gitconfig .c
   .zsh/completions/_claude; do
   link "$f"
 done
+# rtk reads its config from the OS's own config dir
+if [ "$OS" = Darwin ]; then
+  link .config/rtk/config.toml "$HOME/Library/Application Support/rtk/config.toml"
+else
+  link .config/rtk/config.toml
+fi
 # ssh refuses a config that others can write; ~/.ssh itself must be private.
 # Other accounts and private hosts go in the untracked ~/.ssh/config.local.
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"

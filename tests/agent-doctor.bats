@@ -57,3 +57,34 @@ fake_claude() { printf '#!/bin/sh\necho "%s"\n' "$2" >"$1" && chmod +x "$1"; }
   run agent-doctor.sh --links
   [ "$status" -eq 0 ] && [ -z "$output" ]
 }
+
+@test "warns when rtk rewrites a sandbox-excluded command" {
+  fake_claude "$BATS_TEST_TMPDIR/bin/claude" "2.1.400 (Claude Code)"
+  # rewrites gh and git push; nothing else
+  cat >"$BATS_TEST_TMPDIR/bin/rtk" <<'SH'
+#!/bin/sh
+case $2 in gh*|"git push"*) echo "rtk $2"; exit 3 ;; esac
+exit 1
+SH
+  chmod +x "$BATS_TEST_TMPDIR/bin/rtk"
+  jq -n '{sandbox: {excludedCommands: ["gh *", "git push *", "gws", "gws *"]}}' >"$HOME/.claude/settings.json"
+  run agent-doctor.sh --links
+  [ "$status" -eq 0 ] && [ -z "$output" ] # the hook is not registered
+  jq '.hooks.PreToolUse = [{matcher: "Bash", hooks: [{type: "command", command: "rtk hook claude"}]}]' \
+    "$HOME/.claude/settings.json" >"$HOME/s" && mv "$HOME/s" "$HOME/.claude/settings.json"
+  run agent-doctor.sh --links
+  [ "$status" -eq 1 ]
+  assert_output --partial "outside the sandbox (gh, git push), so they fail"
+}
+
+@test "the tracked rtk config covers every excluded command in the settings fragment" {
+  local c
+  while IFS= read -r c; do
+    case $c in
+      gh | "git push" | "git fetch") grep -q "^exclude_commands = .*\"$c\"" "$BATS_TEST_DIRNAME/../.config/rtk/config.toml" ;;
+      # rtk has no rule for these
+      depot | "git ls-remote" | gws | gwclean) ;;
+      *) echo "new excluded command $c: check 'rtk rewrite' and .config/rtk/config.toml"; return 1 ;;
+    esac || { echo "rtk config lacks $c"; return 1; }
+  done < <(jq -r '.sandbox.excludedCommands[] | sub(" \\*$"; "")' "$BATS_TEST_DIRNAME/../.claude/settings.fragment.json")
+}

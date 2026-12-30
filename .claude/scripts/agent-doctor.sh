@@ -14,6 +14,7 @@
 # - $HOME/.claude/agents resolves to a directory with at least one persona
 # - every symlink in $HOME/.claude/scripts resolves
 # - every hook command in $HOME/.claude/settings.json that names a path exists
+# - rtk's hook, if registered, leaves the sandbox-excluded commands alone
 # - Claude Code (the running binary, else `claude` on PATH) is at least
 #   AGENT_DOCTOR_MIN_CLAUDE; nothing is said when the version can't be read
 # - no open gh-aw failure issues ("[aw] ...") in AGENT_DOCTOR_REPOS
@@ -53,6 +54,19 @@ if command -v jq >/dev/null && [ -f "$HOME/.claude/settings.json" ]; then
     [ -e "$path" ] || warn "hook command not found: $path"
   done < <(jq -r '.hooks // {} | .[][] | .hooks[]? | .command' "$HOME/.claude/settings.json" 2>/dev/null |
     sed -E "s/^bash '([^']+)'.*/\1/")
+fi
+
+# rtk's hook turns `gh pr view` into `rtk gh pr view`, which no longer matches
+# sandbox.excludedCommands, so it runs sandboxed and fails on the hidden login
+if command -v jq >/dev/null && command -v rtk >/dev/null &&
+  grep -q 'rtk hook claude' "$HOME/.claude/settings.json" 2>/dev/null; then
+  rewritten=''
+  while IFS= read -r p; do
+    # rtk matches gh by subcommand
+    [ -n "$(rtk rewrite "$p$([ "$p" = gh ] && echo ' pr') x" 2>/dev/null)" ] && rewritten+="${rewritten:+, }$p"
+  done < <(jq -r '[.sandbox.excludedCommands // [] | .[] | sub(" \\*$"; "")] | unique[]' "$HOME/.claude/settings.json" 2>/dev/null)
+  [ -z "$rewritten" ] ||
+    warn "rtk rewrites commands that must run outside the sandbox ($rewritten), so they fail. Fix: list them under [hooks] exclude_commands in $HOME/.dotfiles/.config/rtk/config.toml; if rtk does not read that file, run install.sh --link-only"
 fi
 
 # 2.1.321 fixed read-only Bash commands leaving the sandbox unprompted and deny

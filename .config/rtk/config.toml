@@ -1,0 +1,12 @@
+# rtk rewrites Claude's Bash commands to `rtk <cmd>` to shrink their output.
+# install.sh links this file; keys left out keep rtk's defaults (`rtk config`).
+
+[telemetry]
+enabled = false
+
+[hooks]
+# Every command in sandbox.excludedCommands (.claude/settings.fragment.json) that
+# rtk would rewrite. They run outside the sandbox only when the call starts with
+# them, so `rtk gh pr view` runs sandboxed and fails on ~/.config/gh/hosts.yml.
+# agent-doctor.sh warns when one is missing here.
+exclude_commands = ["gh", "git push", "git fetch"]
