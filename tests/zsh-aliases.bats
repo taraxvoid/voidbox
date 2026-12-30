@@ -61,6 +61,17 @@ z() {
   refute_output --partial "checked out"
 }
 
+@test "every first-party tree, worktrees too, counts as trusted; others don't" {
+  for d in projects/foxlight/app worktrees/foxlight/app/x projects/ravenflight/app; do
+    run z "_in_trusted_tree \$HOME/$d"
+    [ "$status" -eq 0 ] || { echo "untrusted: $d"; return 1; }
+  done
+  for d in projects/untrusted/app projects/personal projects/foxlight2/app personal/app; do
+    run z "_in_trusted_tree \$HOME/$d"
+    [ "$status" -ne 0 ] || { echo "trusted: $d"; return 1; }
+  done
+}
+
 @test "gpo trusts a PR by your own agent app, but no other app" {
   mkdir -p "$HOME/.config/agent-gh/me"
   echo 'my-agent[bot]' >"$HOME/.config/agent-gh/me/bot"

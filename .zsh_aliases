@@ -1962,7 +1962,7 @@ nsd() { _ns reject "$@" }
 # their tier, everyone else is untrusted. <repo> is owner/name, a bare name (your
 # own, as gh does), or a GitHub URL. Bare, an fzf picker over your repos and
 # those of the orgs in _gcl_tiers. An existing clone is just cd'd to.
-typeset -gA _gcl_tiers=(ravenflight ravenflight)
+typeset -gA _gcl_tiers=(ravenflight ravenflight foxlightco foxlight)
 #: gcl [repo] [clone args] -- clone into ~/projects/<tier>/<name> by owner and cd there; bare, pick one
 unalias gcl 2>/dev/null
 gcl() {
@@ -2120,17 +2120,20 @@ ai() {
   [[ -n $pick ]] && herdr agent focus "$pick" >/dev/null
 }
 
-# _pr_trust_ok <author> <pr>: personal and ravenflight are trusted by path, so a
-# PR checked out there runs with that trust: mise reads its mise.toml (env, hooks,
+# _in_trusted_tree <dir>: 0 inside the first-party trees, the same ones as
+# trusted_config_paths in .config/mise-global.toml.
+_in_trusted_tree() {
+  [[ $1/ == $HOME/(projects|worktrees)/(personal|ravenflight|foxlight)/?* ]]
+}
+
+# _pr_trust_ok <author> <pr>: the first-party trees are trusted by path, so a PR
+# checked out there runs with that trust: mise reads its mise.toml (env, hooks,
 # tasks) on cd and lefthook runs its lefthook.yml on commit. Someone else's PR
 # asks first, default no; review those under ~/projects/untrusted instead.
 _pr_trust_ok() {
   local top me
   top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
-  case $top in
-    "$HOME"/projects/(personal|ravenflight)/* | "$HOME"/worktrees/(personal|ravenflight)/*) ;;
-    *) return 0 ;;
-  esac
+  _in_trusted_tree "$top" || return 0
   me=$(_gh_me 2>/dev/null)
   [[ -n $me && $1 == $me ]] && return 0
   # Claude's PRs, opened as your own GitHub App (agent-gh.sh); gh calls it app/<name>

@@ -145,8 +145,8 @@ else
 fi
 
 # --- dev tiers: sandbox, mise trust, git hooks, auto-fetch -------------------
-# Repos live in ~/projects/{personal,ravenflight,untrusted} (worktrees mirror that
-# under ~/worktrees). personal and ravenflight are trusted: mise auto-trusts their
+# Repos live in ~/projects/{personal,ravenflight,foxlight,untrusted} (worktrees mirror
+# that under ~/worktrees). All but untrusted are trusted: mise auto-trusts their
 # mise.toml and lefthook hooks install themselves. untrusted gets neither; use sbx.
 link .config/mise-global.toml "$HOME/.config/mise/config.toml"
 link .local/bin/sbx
@@ -154,7 +154,7 @@ link .local/bin/git-autofetch
 link .local/bin/gws
 link .local/bin/gwclean
 link .local/bin/agent-browser-daemon
-mkdir -p "$HOME"/projects/{personal,ravenflight,untrusted} "$HOME"/worktrees/{personal,ravenflight,untrusted}
+mkdir -p "$HOME"/projects/{personal,ravenflight,foxlight,untrusted} "$HOME"/worktrees/{personal,ravenflight,foxlight,untrusted}
 
 if [ "$LINK_ONLY" = 1 ]; then
   # repoint what an earlier full run linked (the opt-in Claude files and the
@@ -317,7 +317,7 @@ copy_hook() { # copy_hook <dest>
   say "installed $dest"
 }
 copy_hook "$HOME/.config/git/template/hooks/post-checkout"
-for d in "$HOME"/projects/personal/*/ "$HOME"/projects/ravenflight/*/; do
+for d in "$HOME"/projects/{personal,ravenflight,foxlight}/*/; do
   [ -e "$d/.git" ] || continue
   # a repo with core.hooksPath (husky) never runs .git/hooks, so leave it alone
   [ -z "$(git -C "$d" config core.hooksPath)" ] || continue
