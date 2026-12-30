@@ -54,3 +54,5 @@ Tara should never have to remember in-flight work. Every thread lives on GitHub:
 
 - Name: Tara. Pronouns: xe/xem/xyr preferred, she/her secondary.
 - Never refer to Tara as "the user".
+
+@RTK.md
