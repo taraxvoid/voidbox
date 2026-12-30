@@ -111,7 +111,9 @@ The zsh config detects what is installed instead of branching on OS:
   Claude Code PreToolUse hook that rewrites supported commands to `rtk <cmd>`
   so the agent reads compressed output. It writes `~/.claude/settings.json`
   directly; merge-settings only adds fragment hooks, so it survives install.sh
-  re-runs. Remove with `rtk init -g --uninstall`.
+  re-runs. Remove with `rtk init -g --uninstall`. `.config/rtk/config.toml` keeps
+  it off the commands that must run outside the sandbox (`gh`, `git push`,
+  `git fetch`); `rtk gh ...` would run inside it and fail.
 
 `install.sh` leaves `~/.config/gh/hosts.yml` and `~/.config/poolside` alone
 (per-machine auth). It links `.ssh/config` but never keys or `~/.ssh/config.local`. It asks, default no, before linking `.claude/CLAUDE.md` and
