@@ -1,0 +1,69 @@
+# What brew installs on macOS. install.sh links this to ~/.homebrew/Brewfile, the
+# file `brew bundle -g` reads, and installs whatever is missing from it.
+#
+#   brew bundle add -g <name>    add an entry (then commit it)
+#   brew bundle cleanup -g       show what is installed but not listed, and offer to
+#                                remove it
+#
+# A Brewfile can't pin versions. Upgrades wait out a cooldown in brew-cooldown.
+# CLI tools that mise pins (rg, fd, jq, just, sd, bat, delta, zoxide, ...) stay out:
+# they belong in .config/mise-global.toml, and a brew copy only shadows them.
+
+# Shell: git is newer and faster than Apple's, coreutils has the GNU tools .zshrc
+# puts on PATH and timeout, eza ships its zsh completion only as a package
+brew "git"
+brew "coreutils"
+brew "eza"
+brew "antidote"
+brew "zsh-autosuggestions"
+brew "zsh-syntax-highlighting"
+brew "parallel"
+brew "tmux"
+brew "watch"
+cask "ghostty"
+cask "font-jetbrains-mono-nerd-font"
+cask "font-hack-nerd-font"
+cask "maccy"
+
+# Tool and package managers (keep uv and bun out of the mise config, see README)
+brew "mise"
+brew "uv"
+brew "oven-sh/bun/bun", trusted: true
+
+# Git and GitHub. mergiraf is the merge driver in .gitconfig
+brew "mergiraf"
+brew "git-cliff"
+brew "git-filter-repo"
+brew "gitleaks"
+brew "act"
+brew "action-validator"
+brew "actionlint"
+
+# Keys and secrets. Apple's OpenSSH is built without FIDO2, which -sk (YubiKey)
+# keys need; dx needs dashlane-cli
+brew "openssh"
+brew "pam-u2f"
+brew "age"
+brew "sops"
+brew "cosign"
+brew "dashlane/tap/dashlane-cli", trusted: true
+
+# Containers, clusters and hosts
+brew "colima"
+brew "docker"
+brew "docker-buildx"
+brew "docker-credential-helper"
+brew "kubernetes-cli"
+brew "helm"
+brew "kustomize"
+brew "fluxcd/tap/flux", trusted: true
+brew "opentofu"
+brew "ansible"
+brew "vultr-cli"
+brew "tailscale"
+brew "tailcat"
+
+# Apps and the rest
+brew "typst"
+cask "copilot-cli"
+cask "visual-studio-code"

@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# brew-cooldown [-n]: `brew update && brew upgrade`, but a version is installed only
+# once this machine has known about it for a few days, so a poisoned release has time
+# to be found and pulled. Homebrew has no such setting. A LaunchAgent runs this daily
+# (.config/launchd/brew-cooldown.plist; log in ~/Library/Logs/brew-cooldown.log).
+#
+#   -n   only show what is outdated and how long each has left
+#
+# BREW_COOLDOWN_DAYS  how long a version waits (default 3, like mise, bun, uv, npm)
+# BREW_COOLDOWN_MAX   a package outdated this long goes through even if a newer
+#                     version keeps restarting its wait (default 14)
+#
+# A fix you need now: `brew upgrade <name>`. Not covered: brew also upgrades the
+# outdated dependencies of what it upgrades, and apps that update themselves
+# (auto_updates casks) are left to do that. `brew pin` holds a package back for good.
+set -euo pipefail
+
+days=${BREW_COOLDOWN_DAYS:-3} max=${BREW_COOLDOWN_MAX:-14} dry=''
+case ${1:-} in
+  -n) dry=1 ;;
+  '') ;;
+  *) echo "usage: brew-cooldown [-n]" >&2; exit 2 ;;
+esac
+
+# launchd starts it with a bare PATH
+PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
+# this script updates once itself; upgrade must neither update again nor ask
+export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ASK=1 HOMEBREW_NO_ENV_HINTS=1
+
+state=${XDG_STATE_HOME:-$HOME/.local/state}/brew-cooldown.json
+mkdir -p "$(dirname "$state")"
+[ -s "$state" ] || echo '{}' >"$state"
+
+brew update --quiet
+outdated=$(brew outdated --json=v2)
+
+# state: {"formula/<name>": {version, seen: first saw this version, since: first
+# saw it outdated}}, only for what is outdated now
+new=$(jq -n --argjson out "$outdated" --slurpfile old "$state" --argjson now "$(date +%s)" '
+  [($out.formulae[] | {k: "formula/\(.name)"} + .), ($out.casks[] | {k: "cask/\(.name)"} + .)]
+  | map(select(.pinned != true)
+      | ($old[0][.k] // {}) as $o
+      | {key: .k, value: {
+          version: .current_version,
+          seen: (if $o.version == .current_version then $o.seen else $now end),
+          since: ($o.since // $now)}})
+  | from_entries')
+printf '%s\n' "$new" >"$state.tmp" && mv "$state.tmp" "$state"
+
+# one line per package: ready|wait, formula|cask, name, version, days waited
+rows=$(jq -r --argjson now "$(date +%s)" --argjson days "$days" --argjson max "$max" '
+  to_entries[] | (.key | split("/")) as $k | .value as $v
+  | (if $now - $v.seen >= $days * 86400 or $now - $v.since >= $max * 86400 then "ready" else "wait" end)
+    + "\t\($k[0])\t\($k[1:] | join("/"))\t\($v.version)\t\((($now - $v.seen) / 86400) | floor)"' <<<"$new")
+
+if [ -z "$rows" ]; then
+  echo "brew-cooldown: everything is up to date"
+  exit 0
+fi
+while IFS=$'\t' read -r st _ name version waited; do
+  case $st in
+    ready) echo "ready  $name $version" ;;
+    wait) echo "wait   $name $version (day $waited of $days)" ;;
+  esac
+done <<<"$rows"
+[ -z "$dry" ] || exit 0
+
+rc=0
+for kind in formula cask; do
+  ready=()
+  while IFS=$'\t' read -r st k name _; do
+    if [ "$st" = ready ] && [ "$k" = "$kind" ]; then ready+=("$name"); fi
+  done <<<"$rows"
+  [ ${#ready[@]} -gt 0 ] || continue
+  brew upgrade --quiet "--$kind" "${ready[@]}" || rc=1
+done
+exit $rc
