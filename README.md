@@ -496,6 +496,11 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   login can carry the opt-in token write scopes, which makes it an admin
   credential, so sandboxed `cf` works only with a `CLOUDFLARE_API_TOKEN` it is
   handed. Its cache and directory bindings next to it stay readable.
+- The sops age key, Depot's config (it holds an API token), the Chrome profile,
+  Messages and shell history (`~/.zsh_history`, atuin's database) are unreadable to
+  sandboxed commands and the Read tool, at their macOS and Linux paths. `depot`
+  still works, since it runs outside the sandbox. `sops` can't decrypt with that key
+  inside it: run it from your own shell.
 
 The fragment's `obsolete` lists name entries an earlier version added and that are
 now unsafe (`~/.local/share/mise` and `~/.agent-browser` in `allowWrite`, `git pull *` and

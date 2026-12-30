@@ -219,6 +219,23 @@ unsandboxed-guard.sh block'
   done
 }
 
+@test "the fragment hides private data from sandboxed commands and the Read tool" {
+  while IFS='|' read -r path rule; do
+    [ "$(jq -r --arg p "$path" '.sandbox.credentials.files[] | select(.path == $p) | .mode' "$frag")" = deny ]
+    [ "$(jq --arg r "Read($rule)" '.permissions.deny | index($r) != null' "$frag")" = true ]
+  done <<'EOF'
+~/.config/sops|~/.config/sops/**
+~/Library/Application Support/sops|~/Library/Application Support/sops/**
+~/.config/depot|~/.config/depot/**
+~/Library/Application Support/depot|~/Library/Application Support/depot/**
+~/.config/google-chrome|~/.config/google-chrome/**
+~/Library/Application Support/Google/Chrome|~/Library/Application Support/Google/Chrome/**
+~/Library/Messages|~/Library/Messages/**
+~/.zsh_history|~/.zsh_history
+~/.local/share/atuin|~/.local/share/atuin/**
+EOF
+}
+
 @test "turns the sandbox on and adds its allowlists to a fresh file" {
   echo '{}' >"$s"
   merge-settings.sh "$frag" "$s"

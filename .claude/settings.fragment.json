@@ -112,6 +112,42 @@
         {
           "path": "~/Library/Preferences/cloudflare/config",
           "mode": "deny"
+        },
+        {
+          "path": "~/.config/sops",
+          "mode": "deny"
+        },
+        {
+          "path": "~/Library/Application Support/sops",
+          "mode": "deny"
+        },
+        {
+          "path": "~/.config/depot",
+          "mode": "deny"
+        },
+        {
+          "path": "~/Library/Application Support/depot",
+          "mode": "deny"
+        },
+        {
+          "path": "~/.config/google-chrome",
+          "mode": "deny"
+        },
+        {
+          "path": "~/Library/Application Support/Google/Chrome",
+          "mode": "deny"
+        },
+        {
+          "path": "~/Library/Messages",
+          "mode": "deny"
+        },
+        {
+          "path": "~/.zsh_history",
+          "mode": "deny"
+        },
+        {
+          "path": "~/.local/share/atuin",
+          "mode": "deny"
         }
       ],
       "envVars": [
@@ -250,6 +286,15 @@
       "Read(~/.docker/config.json)",
       "Read(~/.kube/**)",
       "Read(~/Library/Preferences/cloudflare/config/**)",
+      "Read(~/.config/sops/**)",
+      "Read(~/Library/Application Support/sops/**)",
+      "Read(~/.config/depot/**)",
+      "Read(~/Library/Application Support/depot/**)",
+      "Read(~/.config/google-chrome/**)",
+      "Read(~/Library/Application Support/Google/Chrome/**)",
+      "Read(~/Library/Messages/**)",
+      "Read(~/.zsh_history)",
+      "Read(~/.local/share/atuin/**)",
       "Read(~/.claude/.credentials.json)"
     ],
     "ask": [
