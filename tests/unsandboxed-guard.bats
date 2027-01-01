@@ -67,7 +67,18 @@ asks() {
 @test "blocks words only the shell can expand" {
   blocks 'git fetch $X origin' 'git fetch "$X" origin' 'git fetch * origin' 'git fetch {a,--upload-pack=x}' \
     "git fetch \$'\\x2d-upload-pack=x' origin" 'gh pr view $N' "git fetch 'origin" \
+    'git fetch $=X origin' 'git fetch $"origin"' \
     'git push origin "feature$X"'
+}
+
+@test "blocks a comment, which would hide what a push really does" {
+  dir=$main blocks "git push origin # feature"
+  blocks "git push origin feature # note" "gh pr view 1 #x"
+  passes "gh pr view 1 --jq '#x'" "gh pr comment 1 -b a#b"
+}
+
+@test "a line continuation in quotes can't hide a flag" {
+  blocks $'gh pr comment 1 "--body-\\\nfile" ~/.ssh/id' $'git push "--for\\\nce"'
 }
 
 @test "blocks remotes that are paths, other hosts or unknown names" {

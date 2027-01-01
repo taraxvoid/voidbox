@@ -158,6 +158,9 @@ and loaded by `tests/assert.bash` (bump them by hand; Renovate cannot see them).
 `scripts/check-bats-asserts.sh` (pre-commit and CI) rejects a bare `[[ ... ]]` or
 `! cmd` line in `tests/*.bats`: macOS's bash 3.2 ignores a failing `[[ ]]` there, and
 `! cmd` never fails a test in any bash.
+`tests/guard-words.bats` runs `tests/guard-words.py`, a Hypothesis test (through uv)
+that spells commands at random and checks that `unsandboxed-guard.sh` reads the words
+zsh and bash do. After changing its dependencies, run `uv lock --script` on it.
 `.github/workflows/ci.yml` runs the same tools (installed from `mise.toml` by
 `jdx/mise-action`) plus a full-history gitleaks scan and the bats tests. Its
 install job runs `scripts/smoke-install.sh` in a clean Debian container:
@@ -390,7 +393,8 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
     checkout, Claude's temp dir or `~/.claude/plans`, and downloads only into the
     temp dir. It is blocked in a repo that is not trusted.
   - `gh` and `depot` subcommands it doesn't know ask first.
-  - A word that starts with, or holds unquoted, a `$VAR`, glob or brace is blocked.
+  - A word that starts with, or holds unquoted, a `$VAR`, glob or brace is blocked,
+    and so is a `#` comment.
 
   Override with `CLAUDE_ALLOW_UNSANDBOXED_ARGS=1`. Every call it sees is logged
   with the decision in `~/.local/state/claude-unsandboxed/<year-month>.jsonl`,
