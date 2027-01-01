@@ -9,7 +9,8 @@
 #     writes in the temp dirs; the cwd must be a trusted checkout, since gh runs git;
 #   - gh and depot subcommands not listed here ask first.
 # Words are split the way the shell does it, so quoting can't hide a flag. A word
-# whose start only the shell can know ($VAR, a glob) is refused.
+# whose start only the shell can know ($VAR, a glob) is refused, and so is a comment.
+# tests/guard-words.py checks the splitting against real shells.
 #
 # Each call is logged with the decision to
 # ${XDG_STATE_HOME:-~/.local/state}/claude-unsandboxed/<year-month>.jsonl, which
@@ -54,9 +55,11 @@ eval "$(CMD=$cmd perl -e '
   sub up { my $n = shift; $c = $n if $rank{$n} > $rank{$c} }
   sub flush { if ($in) { push @t, $w; push @c, $c } ($w, $in, $c) = ("", 0, "p") }
   sub shq { my $x = shift; $x =~ s/\x27/\x27\\\x27\x27/g; "\x27$x\x27" }
-  $s =~ s/^\s+|\s+$//g;
   while ($s ne "") {
     if ($s =~ s/^\\\n//) { next }
+    # space around the command; an escaped space or newline is no part of it
+    if ($s =~ /^[ \t\n]+\z/) { last }
+    if (!@t && !$in && $s =~ s/^\n//) { next }
     if ($s =~ s/^[ \t]+//) { flush(); next }
     # fd duplication (2>&1)
     if (!$in && $s =~ s/^[0-9]*>&([0-9]+|-)(?=\s|$)//) { next }
@@ -67,16 +70,20 @@ eval "$(CMD=$cmd perl -e '
       up($w eq "" && $q =~ /^\\/ ? "u" : "d") if $q =~ /\\/;
       $in = 1; $w .= $q; next;
     }
-    if ($s =~ s/^\$?"((?:[^"\\]|\\.)*)"//s) {
+    if ($s =~ s/^"((?:[^"\\]|\\.)*)"//s) {
       my $q = $1;
       (my $live = $q) =~ s/\\.//gs;
       up($w eq "" && $q =~ /^[\$`]/ ? "u" : "d") if $live =~ /[\$`]/;
-      $q =~ s/\\([\\"\$`])/$1/g;
+      # a backslash-newline disappears here too
+      $q =~ s/\\([\\"\$`\n])/$1 eq "\n" ? "" : $1/ge;
       $in = 1; $w .= $q; next;
     }
     if ($s =~ s/^\\(.)//s) { $in = 1; $w .= $1; next }
-    # an unclosed quote, or an unquoted expansion (which may split into words)
-    if ($s =~ /^["\x27`]/ || $s =~ /^\$[A-Za-z0-9_{(*@#?!\$-]/) { up("u") }
+    # an unclosed quote, a backslash with nothing after it, or an unquoted
+    # expansion (which may split into words; zsh has more, such as $=X and $^X)
+    if ($s =~ /^["\x27`\\]/ || $s =~ /^\$[^ \t\n]/) { up("u") }
+    # a comment: the shell drops the rest of the line
+    elsif (!$in && $s =~ /^#/) { up("u") }
     elsif ($s =~ /^[*?\[{]/) { up($w eq "" || $w =~ /^-/ ? "u" : "g") }
     elsif (!$in && $s =~ s/^~(?=\/|\s|$)//) { $in = 1; $w = $ENV{HOME}; next }
     elsif (!$in && $s =~ /^[~=]/) { up("u") }
@@ -111,7 +118,7 @@ ask() { asking=${asking:-$1}; }
 
 for ((i = 0; i < ${#T[@]}; i++)); do
   [ "${C[i]}" != u ] ||
-    block "the word \`${T[i]:0:60}\` starts with, or holds unquoted, something only the shell can expand (\$VAR, a glob, a brace). Put the literal value in, or use --body-file for text"
+    block "the word \`${T[i]:0:60}\` starts with, or holds unquoted, something only the shell can expand (\$VAR, a glob, a brace), or starts a # comment. Put the literal value in, or use --body-file for text; drop a comment, or quote the #"
 done
 
 # real <path>: absolute real path of a file (which may not exist; its dir must)
